@@ -25,6 +25,12 @@
 # combination, and it is what the 2026-09-23 board run used; BRINGUP's N5
 # review 1 claimed the property was inert, which dmesg's "FW memory mode:
 # 1" disproves. There is therefore no override of it anywhere.
+#
+# The same board dts also sets `qcom,ath11k-calibration-variant =
+# "JDC-RE-CS-02"` on both nodes. That property is what selects the
+# per-board BDF containers ./SOURCES.nix fetches; the generic DD-WRT
+# board-2.bin used before had no matching variant and ath11k fell back
+# to its board-id=255 image.
 { pkgs, lib, config, ... }:
 let
   inherit (pkgs.liminix) outputRef;
@@ -42,7 +48,10 @@ let
   #   IPQ6018/q6_fw.mdt, IPQ6018/m3_fw.mdt and their .bXX segments
   #       by the wcss remoteproc (qcom_q6v5_wcss_sec) for the Q6 and the m3
   #   ath11k/IPQ6018/hw1.0/board-2.bin
-  #       ath11k's board data, from the fw.dir in the ipq6018 hw params
+  #       ath11k's board data, the per-board JDC-RE-CS-02 BDF container
+  #   ath11k/QCN9074/hw1.0/amss.bin, m3.bin, regdb.bin, board-2.bin
+  #       the QCN9074's firmware (5.2 GHz, PCIe), its regulatory database
+  #       and the per-board BDF container - see ./SOURCES.nix
   #   ath11k/IPQ6018/hw1.0/cal-ahb-c000000.wifi.bin
   #       this unit's calibration. ath11k builds that name from the bus
   #       and the device name ("cal-%s-%s.bin") and only falls back to
@@ -57,12 +66,17 @@ let
       inherit (p) url sha256;
     };
   firmwarePkg = pkgs.runCommand "ath11k-ipq6018-firmware" { } ''
-    mkdir -p $out/IPQ6018 $out/ath11k/IPQ6018/hw1.0
+    mkdir -p $out/IPQ6018 $out/ath11k/IPQ6018/hw1.0 $out/ath11k/QCN9074/hw1.0
     ${lib.concatMapStringsSep "\n" (
       p: "install -m 0644 ${fetchFirmware p} $out/IPQ6018/${p.path}"
     ) sources.q6Firmware}
     install -m 0644 ${fetchFirmware (builtins.head sources.boardData)} \
       $out/ath11k/IPQ6018/hw1.0/board-2.bin
+    install -m 0644 ${fetchFirmware (builtins.head sources.qcnBoardData)} \
+      $out/ath11k/QCN9074/hw1.0/board-2.bin
+    ${lib.concatMapStringsSep "\n" (
+      p: "install -m 0644 ${fetchFirmware p} $out/ath11k/QCN9074/hw1.0/${p.path}"
+    ) sources.qcn9074Firmware}
   '';
 
   # Both deliveries at the bottom of this file hand the kernel an attrsOf
@@ -76,7 +90,7 @@ let
 
   # The names the drivers ask for that the build can supply: the Q6 and m3
   # images from the wcss remoteproc, board-2 from ath11k's board data lookup.
-  # The per-unit calibration is the one name missing here: ../art.nix writes it
+  # The per-unit calibration files are not listed here: ../art.nix writes them
   # at boot. ./rootfs-firmware.nix indexes firmwarePkg with this list, so a name
   # that is not in the tree fails its build instead of shipping a dangling file.
   firmwareNames = [
@@ -94,6 +108,10 @@ let
     "IPQ6018/m3_fw.b01"
     "IPQ6018/m3_fw.b02"
     "ath11k/IPQ6018/hw1.0/board-2.bin"
+    "ath11k/QCN9074/hw1.0/amss.bin"
+    "ath11k/QCN9074/hw1.0/m3.bin"
+    "ath11k/QCN9074/hw1.0/regdb.bin"
+    "ath11k/QCN9074/hw1.0/board-2.bin"
   ];
 
   # --- deployment ---------------------------------------------------
@@ -270,6 +288,8 @@ in
       ATH_COMMON = "m";
       ATH11K = "m";
       ATH11K_AHB = "m";
+      # The PCI half, for the QCN9074 on PCIe0 (5.2 GHz).
+      ATH11K_PCI = "m";
       ATH11K_NSS_SUPPORT = "y";
       ATH11K_MEM_PROFILE_512M = "y";
       MAC80211_NSS_SUPPORT = "y";
