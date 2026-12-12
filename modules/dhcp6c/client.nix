@@ -40,8 +40,15 @@ let
 in
 svc.secrets.subscriber.build {
   # if the ppp service gets restarted, the interface may be different and
-  # we will have to restart dhcp on the new one
-  watch = [ (outputRef interface "ifindex") ];
-  action = "restart";
+  # we will have to restart dhcp on the new one. ipv6-up covers IPV6CP
+  # completing after timeout-up: the client is then already down and
+  # restart-all brings it and its prefix/address bundle back.
+  watch = [
+    (outputRef interface "ifindex")
+    (outputRef interface "ipv6-up")
+  ];
+  action = "restart-all";
+  # Do not block the watcher forever on a client s6-rc has marked down.
+  wait-timeout = timeout-up;
   inherit service;
 }
