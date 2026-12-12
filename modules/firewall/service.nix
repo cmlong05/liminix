@@ -165,6 +165,7 @@ let
   );
   service = longrun {
     inherit name;
+    notification-fd = 10;
     run = ''
       PATH=${nftables}/bin:${lua}/bin:$PATH
       reload() {
@@ -177,7 +178,12 @@ let
       }
       trap reload SIGUSR1
       mkdir -p /run/${name}; in_outputs ${name}
-      reload
+      # s6-rc sees the service as up only after the first rule set loads, so
+      # a failed load cannot leave dependents running without a firewall. A
+      # later SIGUSR1 reload is atomic: nft installs nothing on error, so the
+      # previous rules stay.
+      reload || { sleep 5; exit 1; }
+      echo ready >&10
       while :; do
         # signals sent to ash won't interrupt sleep, but will interrupt wait
         sleep 86400 & wait
