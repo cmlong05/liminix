@@ -29,6 +29,12 @@ let
     # 改它需要重建镜像，不是改配置能生效的。
     persistentLogging = true;
 
+    # 构建期开关：是否编入并启用 sing-box 透明代理。站点可在自己的
+    # config-*.nix 里写 `singBox.enable = false;` 关掉。改它需要重建镜像。
+    singBox = {
+      enable = true;
+    };
+
     lan = {
       prefixLength = 24;
 
