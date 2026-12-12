@@ -2,11 +2,12 @@
   liminix,
   svc,
   hostapd,
+  iw,
   output-template,
   writeText,
   lib,
 }:
-{ interface, params }:
+{ interface, params, txpower ? null, controller ? null, watch ? null }:
 let
   inherit (liminix.services) longrun;
   inherit (lib) concatStringsSep mapAttrsToList;
@@ -44,18 +45,31 @@ let
     )
   );
   service = longrun {
-    inherit name;
+    inherit name controller;
     dependencies = [ interface ];
     run = ''
       mkdir -p /run/${name}
       chmod 0700 /run/${name}
       ${output-template}/bin/output-template '{{' '}}' < ${conf} > /run/${name}/hostapd.conf
+      ${
+        if txpower == null then
+          ""
+        else
+          ''
+            phy=$(cat /sys/class/net/$(output ${interface} ifname)/phy80211/name)
+            if ! ${iw}/bin/iw phy "$phy" set txpower limit ${toString (txpower * 100)}; then
+              echo "${name}: failed to set txpower limit to ${toString txpower} dBm on $phy" >&2
+              exit 1
+            fi
+          ''
+      }
       exec ${hostapd}/bin/hostapd -i $(output ${interface} ifname) -P /run/${name}/hostapd.pid -S /run/${name}/hostapd.conf
     '';
   };
-  watch = filter isOutputRef (attrValues attrs);
+  watchList = if watch != null then watch else filter isOutputRef (attrValues attrs);
 in
 svc.secrets.subscriber.build {
-  inherit service watch;
+  inherit service;
+  watch = watchList;
   action = "restart-all";
 }
