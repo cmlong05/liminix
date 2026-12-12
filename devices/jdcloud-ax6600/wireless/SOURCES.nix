@@ -49,9 +49,10 @@ let
   # comes up. BADVA in the crash dump is the interface's own MAC, so the
   # firmware dereferenced the peer address. Measured on the board
   # 2026-09-23: 2.7.0.1 crashes phy0's AP, this build does not, and 2.4 GHz
-  # works on either. The m3 and the board data come from the same pin
-  # because they are the same release as the q6 image; the per-unit
-  # calibration is not shipped at all - ../art.nix extracts it from 0:ART at boot 
+  # works on either. The m3 comes from the same pin because it is the same
+  # release as the q6 image; the board data is the per-board container from
+  # qca-wireless below, and the per-unit calibration is not shipped at all -
+  # ../art.nix extracts it from 0:ART at boot.
   fwRef = "0c817c46568ef6871042c7e2efc95ac24a1f02e6";
   fw =
     ps:
@@ -75,9 +76,45 @@ let
     { path = "m3_fw.b02"; sha256 = "sha256-RFvMuZQRUe+8cMng4d8bYbXtpE3byYgt4H9PpJdjMIY="; }
   ];
 
-  # ath11k's board data, the fw.dir file of the ipq6018 hw params.
-  boardData = fw [
-    { path = "board-2.bin"; sha256 = "sha256-eIPKmmr4Uza2BV8PQsi6NeYfMagYMK6zzTCvugg5q3c="; }
+  # ath11k's board data: the per-board BDF containers from qca-wireless,
+  # not the generic DD-WRT board-2.bin. Both files are byte-identical to
+  # the ones the reference firmware ships and each container has exactly
+  # one entry, bus=...,qmi-board-id=255,variant=JDC-RE-CS-02. The board
+  # dts sets qcom,ath11k-calibration-variant = "JDC-RE-CS-02" on both
+  # wifi nodes, so these entries are selected. The DD-WRT board-2.bin has
+  # no such variant (only generic qmi-board-id entries), so ath11k used
+  # to fall back to a generic BDF whose calibration - most visibly the
+  # QCN9074's - is not this board's.
+  qcaWirelessRef = "04dff0ab979f153a4605095b5e449a9ac5494a17";
+  qcaWireless =
+    ps:
+    map (p: p // { url = "https://raw.githubusercontent.com/openwrt/firmware_qca-wireless/${qcaWirelessRef}/${p.path}"; }) ps;
+
+  boardData = qcaWireless [
+    { path = "board-jdcloud_re-cs-02.ipq6018"; sha256 = "sha256-S2P/K+HzAuiK79FJI6t2fdSi/oPrlzDm9+PTdNnt5Fw="; }
+  ];
+
+  qcnBoardData = qcaWireless [
+    { path = "board-jdcloud_re-cs-02.qcn9074"; sha256 = "sha256-xdAGkAARrL1URNFg5ySFs74DfhNZ2t+MU24DjbcQBFU="; }
+  ];
+
+  # QCN9074 firmware: WLAN.HK.2.15.0.1-00562-QCAHKSWPL_SILICONZ-1 v1,
+  # the DD-WRT main branch build the reference firmware runs. The old
+  # 2.15.0.1.r2-00004 pin (0c817c46) shipped a different amss.bin.
+  # 2.15.0.1-00553 (0ad99e44) and linux-firmware 2.9.0.1-02146 stall at
+  # MHI "Wait for device to enter SBL or Mission mode" on RE-CS-02;
+  # 00562 is newer than 00553 and is what the reference boots, so it is
+  # the first build to try. Board data comes from qca-wireless above;
+  # regdb.bin is the regulatory database ath11k requests next to it.
+  qcn9074Ref = "2403fedd3c3b2358ad0e13d23bc48a36ccee0bb3";
+  qcn9074fw =
+    ps:
+    map (p: p // { url = "https://raw.githubusercontent.com/VIKINGYFY/ath11k-firmware-ddwrt/${qcn9074Ref}/QCN9074/hw1.0/${p.path}"; }) ps;
+
+  qcn9074Firmware = qcn9074fw [
+    { path = "amss.bin"; sha256 = "sha256-94QJTa8x5IZt/aQKaPgQzz4qnyrcL8zctg08DwVKPnI="; }
+    { path = "m3.bin"; sha256 = "sha256-HiOMwMM4tHLLaEUmnBKSvmlr21k/4T8JG7SQfBsziCk="; }
+    { path = "regdb.bin"; sha256 = "sha256-nBGsy6cS071dWtSj6j3kjKtEibSC/JV+9N4XB2vG7Ng="; }
   ];
 
   # Where the `verify` records below look: kernel-tree paths, checked after
@@ -241,15 +278,21 @@ let
   # exist for this kernel generation. What is taken here is the subset
   # that carries this board's bring-up, in the fork's own order; the rest
   # is for other silicon (907 ipq5018, 920-925 QCN6122) or for the stages
-  # past association (947, 949, 983, 984 - and 201, 453, 900, 905, which
-  # are PCI, thermal and regulatory). Three entries of the bring-up set
-  # are deliberately absent:
+  # past association (947, 949, 983, 984). 201, 453, 900, 905 were
+  # rechecked for the QCN9074 bring-up and left out: 201 is a no-op
+  # without qcom,bdf-addr/caldb-addr in the DT, 453 is a stability fix
+  # unrelated to bring-up, 900 is OpenWrt build glue for a symbol
+  # mainline does not have (thermal is CONFIG_THERMAL's job), and 905
+  # is a regulatory-policy choice, not needed for the default ch36.
+  #
+  # Three entries of the bring-up set are deliberately absent:
   #
   #   * 102 (mac_phy_caps_parse stride) is already in 6.18.52 - wmi.c has
   #     the kzalloc_objs() form - so there is nothing left to patch;
   #   * 100 (unique QRTR instance ID) is built on MHI_CB_EE_SBL_MODE,
-  #     which 6.18.52's include/linux/mhi.h does not have, and it only
-  #     matters once ath11k-pci drives the QCN9074 (phase 2);
+  #     which neither 6.18.52's nor 6.18.57's include/linux/mhi.h has,
+  #     so it does not compile here; it only matters with more than one
+  #     PCI radio, so a single QCN9074 runs without it for now;
   #   * 931 (m3 dump memory) writes into a local variable that comes from
   #     201, which this board has no use for, so it does not compile here
   #     - and it assigns nothing unless the wifi node carries
@@ -367,7 +410,7 @@ let
   ];
 in
 {
-  inherit ref fwRef q6Firmware boardData wcss ath11k;
+  inherit ref fwRef q6Firmware boardData qcnBoardData qcn9074Ref qcn9074Firmware wcss ath11k;
 
   # What the build applies, in this order. `fuzz` is per group: 0 fails
   # the build on context drift rather than absorbing a hunk a few lines
