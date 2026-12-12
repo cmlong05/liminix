@@ -65,7 +65,10 @@ let
     in_outputs ${name}
     echo $5 > ipv6-peer-address
     echo $4 > ipv6-address
-    touch ipv6-up
+    # Non-empty and different on every IPv6CP up. watch-outputs treats an
+    # empty output as nil and nil as "no change", so a bare touch would
+    # never trigger the dhcp6c watcher when IPv6 arrives after timeout-up.
+    cat /proc/uptime > ipv6-up
     test -e ip-up && ( echo >/proc/self/fd/10 || true)
   '';
   isOutputRef = o: builtins.isFunction o || (builtins.isAttrs o && o ? __functor);
@@ -123,6 +126,7 @@ let
   # s6-supervise 不再拉起 pppd，线路恢复也没人管。s6-rc 的 change 只 up
   # 服务本身和它的依赖，不 up 依赖它的服务，所以挂一个长驻服务，用
   # s6-rc-up-tree 拉起整棵反向依赖树（它会跳过被 down 掉的 controlled 服务）。
+  # 人工停机用 /run/<name>.hold 区分：存在时 redial 只等待，不拉起。
   redial = longrun {
     name = "${name}-redial";
     run = ''
@@ -134,6 +138,12 @@ let
       s6-rc -b -a list >/dev/null 2>&1 || true
       while : ; do
         ${s6}/bin/s6-svwait -d $dir
+        # 人工停机：管理员先 touch /run/${name}.hold 再 s6-rc -d change，
+        # redial 就不会在下一轮把它拉起来；恢复前删掉该文件。
+        if test -e /run/${name}.hold ; then
+          sleep ${toString redial-interval}
+          continue
+        fi
         # 没有可拉起的服务时 up-tree 退出 1
         s6-rc-up-tree ${name} || true
         ${optionalString (redial-dependents != [ ]) ''
