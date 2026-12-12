@@ -141,7 +141,7 @@
           apply_patch 3 ${./nss-wifi/compat/002-qos-null-wmi-kernel-6.18.patch}
           apply_patch 3 ${./nss-wifi/compat/003-qos-null-event-dispatch-kernel-6.18.patch}
           apply_patch 3 ${./nss-wifi/compat/004-suppress-unsupported-nss-tx-log.patch}
-          ${./nss-wifi/check-patches.sh} "$NSS_WIFI_PATCHES"
+          ${./nss-wifi/check-patches.sh} "$NSS_WIFI_PATCHES" "$PWD"
 
           install_overlay "$NSS_KERNEL_FILES"
           install_overlay "$DT_INPUTS"

@@ -22,6 +22,33 @@
  		work_done = ath11k_dp_process_rx_err(ab, napi, budget);
  		budget -= work_done;
  		tot_work_done += work_done;
+@@ -814,7 +816,7 @@ int ath11k_dp_service_srng(struct ath11k
+-	if (ab->hw_params.ring_mask->rx_wbm_rel[grp_id]) {
++	if (!nss_offload && ab->hw_params.ring_mask->rx_wbm_rel[grp_id]) {
+ 		work_done = ath11k_dp_rx_process_wbm_err(ab,
+ 							 napi,
+ 							 budget);
+ 		budget -= work_done;
+ 		tot_work_done += work_done;
+
+@@ -825,7 +827,7 @@ int ath11k_dp_service_srng(struct ath11k
+-	if (ab->hw_params.ring_mask->rx[grp_id]) {
++	if (!nss_offload && ab->hw_params.ring_mask->rx[grp_id]) {
+ 		i =  fls(ab->hw_params.ring_mask->rx[grp_id]) - 1;
+ 		work_done = ath11k_dp_process_rx(ab, i, napi,
+ 						 budget);
+ 		budget -= work_done;
+ 		tot_work_done += work_done;
+ 		if (budget <= 0)
+@@ -841,7 +843,7 @@ int ath11k_dp_service_srng(struct ath11k
+ 	if (ab->hw_params.ring_mask->reo_status[grp_id])
+ 		ath11k_dp_process_reo_status(ab);
+
+-	for (i = 0; i < ab->num_radios; i++) {
++	for (i = 0; !nss_offload && i < ab->num_radios; i++) {
+ 		for (j = 0; j < ab->hw_params.num_rxdma_per_pdev; j++) {
+ 			int id = i * ab->hw_params.num_rxdma_per_pdev + j;
+
 --- a/include/net/mac80211.h
 +++ b/include/net/mac80211.h
 @@ -776,0 +777 @@

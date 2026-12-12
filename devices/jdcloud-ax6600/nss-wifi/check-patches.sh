@@ -60,3 +60,25 @@ if grep -q 'int ath11k_dp_service_srng' \
   echo "native dp.c hunk was not moved to the compatibility patch" >&2
   exit 1
 fi
+
+# When the just-patched source tree is supplied, prove that every guard the
+# stripped native hunks would have added is actually in the built dp.c.
+# compat/001 carries them because the vendor hunks target an older dp.c.
+if test $# -ge 2; then
+  dp="$2/drivers/net/wireless/ath/ath11k/dp.c"
+  test -f "$dp" || {
+    echo "missing $dp" >&2
+    exit 1
+  }
+  for needle in \
+    'bool nss_offload = ab->nss.enabled;' \
+    'if (!nss_offload && ab->hw_params.ring_mask->rx_err[grp_id])' \
+    'if (!nss_offload && ab->hw_params.ring_mask->rx_wbm_rel[grp_id])' \
+    'if (!nss_offload && ab->hw_params.ring_mask->rx[grp_id])' \
+    'for (i = 0; !nss_offload && i < ab->num_radios; i++)'; do
+    test "$(grep -Fc "$needle" "$dp" || true)" -eq 1 || {
+      echo "dp.c guard missing or duplicated: $needle" >&2
+      exit 1
+    }
+  done
+fi
