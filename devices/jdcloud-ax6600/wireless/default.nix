@@ -168,6 +168,18 @@ let
     };
   bandConf = name: (deployment.wifi.bands or { }).${name} or { };
   bandAutostart = name: (bandConf name).autostart or true;
+  # The AP starts at boot only when the global switch and the band's own
+  # switch are both on. 52g is started by qcn-up, so it stays controlled
+  # regardless of autostart.
+  bandActive =
+    name:
+    if name == "52g" then
+      if bandAutostart name then
+        throw "wifi.bands.52g.autostart must be false: the QCN9074 is started by qcn-up"
+      else
+        false
+    else
+      wifiAutostart && bandAutostart name;
   bandSecurity =
     name:
     if (bandConf name) ? security then
@@ -196,6 +208,12 @@ let
     "ieee80211h"
     "ht_capab"
     "vht_capab"
+    # hostapd only advertises HE beamforming when these are set; they are
+    # intentionally part of the deployment-driven radio keys so a site can
+    # keep the band defaults or override them like any other radio knob.
+    "he_su_beamformer"
+    "he_su_beamformee"
+    "he_mu_beamformer"
     "vht_oper_chwidth"
     "vht_oper_centr_freq_seg0_idx"
     "vht_oper_centr_freq_seg1_idx"
@@ -357,17 +375,20 @@ in
       };
     };
 
-    # Unless wifi.autostart is false, one hostapd per band: a longrun
-    # service s6 starts at boot. ssid/passphrase/channel come from the
-    # runtime-config output tree generated from the build-time deployment.
-    # Encryption comes from the per-band `securityFor` instead, see above.
-    # A band with autostart = false gets a controller instead: the AP is
-    # built but not started at boot, and no restart watcher, so a config
-    # reload cannot pull the stopped AP up.
-    services = lib.optionalAttrs wifiAutostart (lib.mapAttrs' (
+    # One hostapd per band is always built. ssid/passphrase/channel come
+    # from the runtime-config output tree generated from the build-time
+    # deployment. Encryption comes from the per-band `securityFor` instead,
+    # see above. A band that is not active - because wifi.autostart is
+    # false or the band's own autostart is false - gets a controller
+    # instead: the AP exists but is not started at boot, and has no restart
+    # watcher, so a config reload cannot pull the stopped AP up. Building
+    # them unconditionally also keeps qcn-bridge's dependency on
+    # "hostap-52g" valid when wifi autostart is globally disabled.
+    services = lib.mapAttrs' (
       name: netif:
       lib.nameValuePair "hostap-${name}" (svc.hostapd.build ({
         interface = config.hardware.networkInterfaces.${netif};
+        txpower = (bandConf name).txpower or null;
         dependencies = config.wireless.apReadyDependencies;
         params =
           {
@@ -387,14 +408,14 @@ in
             multicast_to_unicast = 1;
           };
       }
-      // lib.optionalAttrs (!bandAutostart name) {
+      // lib.optionalAttrs (!(bandActive name)) {
         controller = pkgs.liminix.services.longrun {
           name = "control-hostap-${name}";
           run = "while sleep 86400; do true; done";
         };
         watch = [ ];
       }))
-    ) bands);
+    ) bands;
 
     # iw/hostapd stay on the login PATH for debugging.
     defaultProfile.packages = [
