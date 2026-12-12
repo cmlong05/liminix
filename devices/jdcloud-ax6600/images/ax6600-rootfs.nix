@@ -313,8 +313,30 @@ let
       exit 1
     }
 
+    # Write, then read back. Previously every write was "|| true", so a
+    # failed sysctl left WiFi traffic on the CPU silently - the only symptom
+    # was a slow speedtest with a pegged CPU. Now each key knob reports a
+    # mismatch to stderr and the script ends with a one-line summary. It
+    # still does NOT exit non-zero: this runs early in boot and a failure
+    # must not take down the dependent services.
+    set_n2h() {
+      path=$1
+      value=$2
+      echo "$value" > "$path" 2>/dev/null || {
+        echo "nss-pbuf: cannot write $path" >&2
+        return 1
+      }
+      readback=$(cat "$path" 2>/dev/null) || readback=""
+      if test "''${readback:-}" != "$value"; then
+        echo "nss-pbuf: $path did not stick (wrote $value, read back ''${readback:-<unreadable>})" >&2
+        return 1
+      fi
+      return 0
+    }
+    failures=0
+
     echo 0 > /proc/sys/dev/nss/clock/auto_scale 2>/dev/null || true
-    echo 2048 > /proc/sys/dev/nss/n2hcfg/n2h_queue_limit_core0 2>/dev/null || true
+    set_n2h /proc/sys/dev/nss/n2hcfg/n2h_queue_limit_core0 2048 || failures=$((failures + 1))
 
     memtotal=$(grep '^MemTotal' /proc/meminfo | tr -cd '0-9')
     : "''${memtotal:=0}"
@@ -326,16 +348,23 @@ let
       extra=10000000; high=65536; wifi=32768
     fi
 
+    # extra_pbuf_core0 can only be set from 0, so skip (don't fail) if the
+    # qca-nss-pbuf module already initialised it.
     current=$(cat /proc/sys/dev/nss/n2hcfg/extra_pbuf_core0 2>/dev/null || echo 0)
     if test "''${current:-0}" = 0; then
-      echo "$extra" > /proc/sys/dev/nss/n2hcfg/extra_pbuf_core0 2>/dev/null || true
+      set_n2h /proc/sys/dev/nss/n2hcfg/extra_pbuf_core0 "$extra" || failures=$((failures + 1))
     fi
-    echo "$high" > /proc/sys/dev/nss/n2hcfg/n2h_high_water_core0 2>/dev/null || true
-    echo "$wifi" > /proc/sys/dev/nss/n2hcfg/n2h_wifi_pool_buf 2>/dev/null || true
+    set_n2h /proc/sys/dev/nss/n2hcfg/n2h_high_water_core0 "$high" || failures=$((failures + 1))
+    set_n2h /proc/sys/dev/nss/n2hcfg/n2h_wifi_pool_buf "$wifi" || failures=$((failures + 1))
 
     cpus=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || true)
     : "''${cpus:=1}"
-    echo $(( (1 << cpus) - 1 )) > /proc/sys/dev/nss/rps/hash_bitmap 2>/dev/null || true
+    bitmap=$(( (1 << cpus) - 1 ))
+    set_n2h /proc/sys/dev/nss/rps/hash_bitmap "$bitmap" || failures=$((failures + 1))
+
+    if test "$failures" -gt 0; then
+      echo "nss-pbuf: $failures N2H setting(s) failed - WiFi offload may stay on CPU; check 'dmesg' and sysctl readback" >&2
+    fi
   '';
 
   nssWifiCheck = pkgs.callPackage ../nss-wifi/check-built.nix {
@@ -487,6 +516,8 @@ in
   # loads it and attaches wlan52g to int.
   services.qcn-up = oneshot {
     name = "qcn-up";
+    # qcn-up loads the PCI modules and waits up to 60s for wlan52g.
+    timeout-up = 2 * 60 * 1000;
     dependencies = [ config.services.modules ];
     controller = longrun {
       name = "control-qcn-up";
@@ -498,6 +529,8 @@ in
 
   services.qcn-bridge = oneshot {
     name = "qcn-bridge";
+    # oneshot 默认 30s 超时，会早于 160 MHz 的 60s CAC 把 up 判失败。
+    timeout-up = 4 * 60 * 1000;
     dependencies = [
       config.services.int
       config.services.qcn-up
@@ -509,14 +542,17 @@ in
       ifname=$(output ${qcnWlan52g} ifname)
       # cfg80211 sets IFF_DONT_BRIDGE while the netdev is STATION and clears
       # it only once hostapd switches it to AP. The longrun dependency is up
-      # before the AP is announced, so wait for carrier (AP started).
+      # before the AP is announced, so wait for carrier (AP started). 160 MHz
+      # on 36-64 includes DFS channels, so hostapd runs a 60 s CAC first;
+      # the wait must outlast that or a healthy start is reported as failed.
+      apWaitSeconds=180
       i=0
-      while test "$i" -lt 30; do
+      while test "$i" -lt "$apWaitSeconds"; do
         test "$(cat /sys/class/net/$ifname/carrier 2>/dev/null)" = 1 && break
         sleep 1
         i=$((i + 1))
       done
-      test "$i" -lt 30 || {
+      test "$i" -lt "$apWaitSeconds" || {
         echo "qcn-bridge: $ifname never became an AP" >&2
         exit 1
       }
@@ -635,7 +671,9 @@ in
       (outputRef config.services.dhcp-hosts "hosts")
       (outputRef config.services.dns-hosts "hosts")
     ];
-    action = "restart-all";
+    # dnsmasq rereads its dhcp-hosts file and addn-hosts on SIGHUP, so a
+    # lease/DNS-only change must not take down the APs that depend on it.
+    action = "hup";
   };
 
   # 无线 beacon 排在桥上的地址与 DHCP 就绪之后：SSID 早于它们可见，
@@ -929,6 +967,9 @@ in
       echo 1 > /proc/sys/net/netfilter/nf_conntrack_tcp_be_liberal
       echo 65535 > /proc/sys/net/netfilter/nf_conntrack_max
       echo 1 > /proc/sys/net/netfilter/nf_conntrack_events
+      # Reference firmware's 12-netdev-budget.conf: more packets per NAPI
+      # poll under WiFi + NSS load before the scheduler can preempt.
+      echo 600 > /proc/sys/net/core/netdev_budget
     '';
   };
 
