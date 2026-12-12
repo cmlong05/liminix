@@ -7,6 +7,13 @@
   (with-open [f (assert (io.open name :r) (.. "can't open file " name))]
     (f:read "*l")))
 
+;; The whole file, for comparing a value that may contain newlines. A JSON
+;; string such as a PEM key is published with its escapes decoded, so
+;; comparing against only the first line would rewrite it every poll.
+(fn read-file [name]
+  (with-open [f (assert (io.open name :r) (.. "can't open file " name))]
+    (f:read "*a")))
+
 
 ;; If the directory is missing, we cannot add a inotify watch
 ;; for it.  We need a watch that opens the parent if the pathname is missing,
@@ -62,7 +69,7 @@
     ;; restart - its subscribers on every pass, and a reader must not see
     ;; a truncated or half-written file either
     (when (not (and (= :file (file-type pathname))
-                    (= (read-line pathname) value)))
+                    (= (read-file pathname) value)))
       (let [tmp (.. pathname ".new")]
         (with-open [f (assert (io.open tmp :w) (.. "can't open " tmp))]
           (f:write value))

@@ -12,6 +12,7 @@
   service,
   action,
   dontWait ? [ ],
+  wait-timeout ? null,
 }:
 let
   inherit (liminix.services) longrun;
@@ -48,7 +49,16 @@ let
         if test -d $dir ; then
           echo waiting for $dir
           if test -e $dir/notification-fd; then flag="-U"; else flag="-u"; fi
-          ${s6}/bin/s6-svwait $flag $dir || exit
+          ${if wait-timeout == null then ''
+            # A service that never becomes ready blocks the watcher (and
+            # so no output change is ever noticed) until s6 restarts it.
+            ${s6}/bin/s6-svwait $flag $dir || exit
+          '' else ''
+            # s6-rc may have downed the service after its timeout-up; do
+            # not wait forever for readiness, or a value that appears
+            # later would never be seen.
+            ${s6}/bin/s6-svwait -t ${toString wait-timeout} $flag $dir || true
+          ''}
         fi
 
         PATH=${s6-rc}/bin:${s6}/bin:${s6-rc-up-tree}/bin:$PATH

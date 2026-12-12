@@ -23,4 +23,13 @@
   (ex2:output "nested/path/complex" {
                                      :attribute "val"
                                      :other "42"
-                                     }))
+                                     })
+  ;; write-value must compare the whole file, not its first line: a value
+  ;; that starts with the same line as the old multi-line content still has
+  ;; to replace it (json-to-fstree publishes decoded strings, e.g. keys).
+  (ex2:output "multiline" "first\nsecond")
+  (ex2:output "multiline" "first")
+  (let [f (assert (io.open (.. dir "/.outputs/multiline") :r))
+        contents (f:read "*a")]
+    (f:close)
+    (assert (= contents "first"))))

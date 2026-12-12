@@ -117,6 +117,11 @@ in
         type = types.listOf liminix.lib.types.service;
         default = [ ];
       };
+      wait-timeout = mkOption {
+        description = "milliseconds to wait for a watched service to become ready before polling its outputs anyway; null waits forever";
+        type = types.nullOr types.int;
+        default = null;
+      };
       service = mkOption {
         description = "subscribing service that will receive notification";
         type = liminix.lib.types.service;
