@@ -40,7 +40,7 @@ in
     };
   };
 
-  config = {
+  config = lib.mkIf cfg.enable {
     defaultProfile.packages = [ pkgs.sing-box ];
 
     kernel.config = {

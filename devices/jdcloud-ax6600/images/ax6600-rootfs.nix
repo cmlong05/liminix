@@ -502,6 +502,9 @@ in
   # devices/jdcloud-ax6600/default.nix.
   logging.persistent.enable = lib.mkDefault (deployment.persistentLogging or false);
 
+  # sing-box 是否编入并启用，由站点配置的 singBox.enable 决定（默认 true）。
+  jdcloudAx6600.singBox.enable = lib.mkDefault ((deployment.singBox or { }).enable or true);
+
   services.int = svc.bridge.primary.build {
     ifname = "int";
   };
