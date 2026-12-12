@@ -14,9 +14,9 @@
 #     deployment; each band sees only its own `securityModes` entry through
 #     `bandSecurity`.
 #
-# wlan0 is the 2.4 GHz pdev and wlan1 the 5.8 GHz one; `link` waits for
-# each netdev with ifwait, so ath11k registering them asynchronously
-# after the Q6 boots is not a problem.
+# The AHB radios are renamed to wlan24g/wlan58g by radios-init in rc-init;
+# `link` waits for each with ifwait, so ath11k registering them
+# asynchronously after the Q6 boots is not a problem.
 #
 # `qcom,ath11k-fw-memory-mode = <1>`, which the fork's board dts sets on
 # both wifi nodes, IS read here: patch 903 is applied (see ./SOURCES.nix),
@@ -131,13 +131,12 @@ let
   runtime = config.services.runtime-config;
   wifiAutostart = (deployment.wifi or { }).autostart or true;
 
-  # Which AHB pdev serves which band, by the netdev name ath11k gives it:
-  # wlan0 is the 2.4 GHz pdev, wlan1 the 5.8 GHz one. Nothing in sysfs
-  # tells the two apart - both hang off the one AHB phy - so these names
-  # are what the services below are addressed by.
+  # Band to fixed netdev name. radios-init renames the AHB radios by MAC
+  # in rc-init; qcn-up renames the QCN9074 one.
   bands = {
     "24g" = "wlan24g";
     "58g" = "wlan58g";
+    "52g" = "wlan52g";
   };
 
   # Encryption, build-time only: modules/hostapd turns `params` into a
@@ -168,6 +167,7 @@ let
       };
     };
   bandConf = name: (deployment.wifi.bands or { }).${name} or { };
+  bandAutostart = name: (bandConf name).autostart or true;
   bandSecurity =
     name:
     if (bandConf name) ? security then
@@ -192,6 +192,8 @@ let
   radioKeys = [
     "ieee80211ac"
     "ieee80211ax"
+    "ieee80211d"
+    "ieee80211h"
     "ht_capab"
     "vht_capab"
     "vht_oper_chwidth"
@@ -315,6 +317,9 @@ in
       RPMSG_QCOM_GLINK_SMEM = "y";
       QRTR = "y";
       QRTR_SMD = "y";
+      # The PCI QCN9074 speaks QMI over its MHI IPCR endpoint. Without
+      # this driver the endpoint stays unbound and WLFW never arrives.
+      QRTR_MHI = "m";
 
       # smp2p carries the Q6 start/stop handshake, apcs_glb is the mailbox
       # it signals through, and the tcsr mutex backs SMEM.
@@ -332,16 +337,23 @@ in
 
     wireless.firmwareFiles = lib.genAttrs firmwareNames firmwareFile;
 
-    # The AHB netdevs
-    # These are the names art-apply renames the AHB radios 
+    # The radio netdevs: AHB ones are renamed in rc-init, the QCN9074 one by qcn-up
     hardware.networkInterfaces = {
       wlan24g = svc.network.link.build {
         ifname = "wlan24g";
-        dependencies = [ config.services.art-apply ];
       };
       wlan58g = svc.network.link.build {
         ifname = "wlan58g";
-        dependencies = [ config.services.art-apply ];
+      };
+      wlan52g = svc.network.link.build {
+        ifname = "wlan52g";
+        # QCN9074 may never probe if its firmware fails to load: bound the
+        # appearance wait to 10s instead of stalling the qcn-bridge chain
+        # forever. Other interfaces keep ifup's wait-forever default.
+        ifupTimeout = 10;
+        # qcn-up loads ath11k_pci and renames the netdev; the link must not
+        # run before that or the IPv6 sysctl path does not exist yet.
+        dependencies = [ config.services.qcn-up ];
       };
     };
 
@@ -349,9 +361,12 @@ in
     # service s6 starts at boot. ssid/passphrase/channel come from the
     # runtime-config output tree generated from the build-time deployment.
     # Encryption comes from the per-band `securityFor` instead, see above.
+    # A band with autostart = false gets a controller instead: the AP is
+    # built but not started at boot, and no restart watcher, so a config
+    # reload cannot pull the stopped AP up.
     services = lib.optionalAttrs wifiAutostart (lib.mapAttrs' (
       name: netif:
-      lib.nameValuePair "hostap-${name}" (svc.hostapd.build {
+      lib.nameValuePair "hostap-${name}" (svc.hostapd.build ({
         interface = config.hardware.networkInterfaces.${netif};
         dependencies = config.wireless.apReadyDependencies;
         params =
@@ -368,10 +383,17 @@ in
           // lib.optionalAttrs (bandSecurity name != "open") {
             wpa_passphrase = outputRef runtime (bandPasswordPath name);
           }
-          // lib.optionalAttrs (name == "58g") {
+          // lib.optionalAttrs ((bandConf name).hw_mode or "" == "a") {
             multicast_to_unicast = 1;
           };
-      })
+      }
+      // lib.optionalAttrs (!bandAutostart name) {
+        controller = pkgs.liminix.services.longrun {
+          name = "control-hostap-${name}";
+          run = "while sleep 86400; do true; done";
+        };
+        watch = [ ];
+      }))
     ) bands);
 
     # iw/hostapd stay on the login PATH for debugging.
