@@ -6,13 +6,14 @@
 #     finds a cal file when it probes: it writes them into its service outputs,
 #     and ./rootfs-firmware.nix links ath11k's names for them there. It also
 #     publishes this unit's MACs under /run/art.
-#   * art-apply runs as an s6 oneshot after that: it puts the wired MACs on
-#     lan1..4/wan and renames the three radio netdevs to fixed names by the MAC
-#     ath11k took out of the cal data.
+#   * radios-init runs from rc-init.d after the module loader: once both AHB
+#     radios have registered it renames their netdevs to fixed names by the MAC
+#     ath11k took out of the cal data. The QCN9074 netdev is renamed by qcn-up.
+#   * art-apply runs as an s6 oneshot: it puts the wired MACs on lan1..4/wan.
 #
 # Offsets are structural, never a MAC value. A missing 0:ART is reported and
 # leaves the built-in firmware and the default names in place.
-{ pkgs, ... }:
+{ lib, pkgs, ... }:
 let
   inherit (pkgs.pseudofile) dir symlink;
   inherit (pkgs.liminix.services) oneshot;
@@ -59,8 +60,74 @@ let
     echo "$(mac $((0x18)))"   > /run/art/mac.wan
     echo "$(mac $((0x100e)))" > /run/art/mac.58g
     echo "$(mac $((0x1014)))" > /run/art/mac.24g
-    echo "$(mac $((0x26810)))" > /run/art/mac.52g
+    echo "$(mac $((0x2680e)))" > /run/art/mac.52g
     echo "art-extract: calibration and MACs read from $part"
+  '';
+
+  renameRadios = wait: roles: pkgs.writeAshScript "art-rename-radios" { } ''
+    set -u
+    export PATH=/bin:/sbin
+
+    rename_wlan() {   # role, fixed name
+      wmac=$(cat "/run/art/mac.$1" 2>/dev/null) || return 0
+      test -n "$wmac" || return 0
+      i=0
+      # This runs from rc-init, which has no timeout: cap the wait so a
+      # radio that never probes cannot hold up the rest of boot.
+      while test "$i" -lt ${toString wait} ; do
+        for d in /sys/class/net/* ; do
+          cur=$(basename "$d")
+          test "$cur" = "$2" && return 0
+          case "$cur" in wlan*) ;; *) continue ;; esac
+          test -r "$d/address" || continue
+          test "$(cat "$d/address")" = "$wmac" || continue
+          ip link set dev "$cur" down 2>/dev/null || true
+          if ip link set dev "$cur" name "$2" ; then
+            echo "radios-init: renamed $cur -> $2"
+            return 0
+          fi
+          echo "radios-init: rename $cur -> $2 failed" >&2
+          return 0
+        done
+        i=$((i + 1))
+        sleep 1
+      done
+      echo "radios-init: no netdev with MAC $wmac for $2" >&2
+    }
+
+    ${lib.concatMapStrings (r: "rename_wlan ${r} wlan${r}\n") roles}
+  '';
+
+  renameAhb = renameRadios 15 [ "24g" "58g" ];
+  renameQcn = renameRadios 60 [ "52g" ];
+
+  ahbReady = pkgs.writeAshScript "ahb-ready" { } ''
+    set -u
+    export PATH=/bin:/sbin
+    test -d /sys/module/ath11k_ahb || {
+      echo "ahb-ready: AHB driver is not loaded" >&2
+      exit 1
+    }
+    i=0
+    while test "$i" -lt 30; do
+      phys=0
+      for d in /sys/class/ieee80211/*; do
+        test -e "$d" || continue
+        case "$(readlink "$d")" in
+          */c000000.wifi/*) phys=$((phys + 1)) ;;
+        esac
+      done
+      test "$phys" -ge 2 && exit 0
+      sleep 1
+      i=$((i + 1))
+    done
+    echo "ahb-ready: AHB radios did not initialize" >&2
+    exit 1
+  '';
+
+  radiosInit = pkgs.writeAshScript "radios-init" { } ''
+    set -u
+    ${ahbReady} && ${renameAhb}
   '';
 
   apply = pkgs.writeAshScript "art-apply" { } ''
@@ -84,57 +151,47 @@ let
     set_mac lan3 lan3
     set_mac lan4 lan4
     set_mac wan  wan
-
-    rename_wlan() {   # role, fixed name
-      wmac=$(cat "/run/art/mac.$1" 2>/dev/null) || return 0
-      test -n "$wmac" || return 0
-      i=0
-      while test "$i" -lt 60 ; do
-        for d in /sys/class/net/* ; do
-          cur=$(basename "$d")
-          test "$cur" = "$2" && return 0
-          case "$cur" in wlan*) ;; *) continue ;; esac
-          test -r "$d/address" || continue
-          test "$(cat "$d/address")" = "$wmac" || continue
-          ip link set dev "$cur" down 2>/dev/null || true
-          if ip link set dev "$cur" name "$2" ; then
-            echo "art-apply: renamed $cur -> $2"
-            return 0
-          fi
-          echo "art-apply: rename $cur -> $2 failed" >&2
-          return 0
-        done
-        i=$((i + 1))
-        sleep 1
-      done
-      echo "art-apply: no netdev with MAC $wmac for $2" >&2
-    }
-
-    rename_wlan 24g wlan24g
-    rename_wlan 58g wlan58g
-    rename_wlan 52g wlan52g
   '';
 in
 {
-  # The firmware names the build cannot fill: rootfs-firmware.nix links them
-  # to art-extract's outputs, which ath11k then opens like any other file.
-  wireless.runtimeFirmwareFiles."ath11k/IPQ6018/hw1.0/cal-ahb-c000000.wifi.bin" =
-    "/run/services/outputs/art-extract/cal";
-  wireless.runtimeFirmwareFiles."ath11k/QCN9074/hw1.0/cal-pci-0000:01:00.0.bin" =
-    "/run/services/outputs/art-extract/cal-pci";
-
-  filesystem = dir {
-    etc = dir {
-      "rc-init.d" = dir {
-        # sorts before "modules" (0 < m), so the cal file is in place
-        # before the module loader - and ath11k - runs
-        "05-art" = symlink extract;
-      };
-    };
+  options.wireless.qcnRenameScript = lib.mkOption {
+    type = lib.types.package;
+    internal = true;
+    description = "Script that renames the QCN9074 netdev to wlan52g.";
   };
 
-  services.art-apply = oneshot {
-    name = "art-apply";
-    up = ''${apply}'';
+  options.wireless.ahbReadyScript = lib.mkOption {
+    type = lib.types.package;
+    internal = true;
+    description = "Script that waits for both AHB radios to register.";
+  };
+
+  config = {
+    wireless.qcnRenameScript = renameQcn;
+    wireless.ahbReadyScript = ahbReady;
+
+    # The firmware names the build cannot fill: rootfs-firmware.nix links them
+    # to art-extract's outputs, which ath11k then opens like any other file.
+    wireless.runtimeFirmwareFiles."ath11k/IPQ6018/hw1.0/cal-ahb-c000000.wifi.bin" =
+      "/run/services/outputs/art-extract/cal";
+    wireless.runtimeFirmwareFiles."ath11k/QCN9074/hw1.0/cal-pci-0000:01:00.0.bin" =
+      "/run/services/outputs/art-extract/cal-pci";
+
+    filesystem = dir {
+      etc = dir {
+        "rc-init.d" = dir {
+          # sorts before "modules" (0 < m), so the cal file is in place
+          # before the module loader - and ath11k - runs
+          "05-art" = symlink extract;
+          # sorts after "modules", so the AHB netdevs exist to be renamed
+          "zz-radios" = symlink radiosInit;
+        };
+      };
+    };
+
+    services.art-apply = oneshot {
+      name = "art-apply";
+      up = ''${apply}'';
+    };
   };
 }
