@@ -10,7 +10,8 @@
 # modprobe names - `qca-ssdk`, not `qca-ssdk.ko`.
 #
 # Output:
-#   lib/modules/0.0/*.ko   plus the modules.* metadata
+#   lib/modules/0.0/*.ko   the load-order closure, plus modules.* metadata;
+#                          modules outside the closure are not shipped
 #   load-order             one path relative to lib/modules per line,
 #                          e.g. "0.0/qca-ssdk.ko", dependencies first
 #   load.sh / unload.sh    insmod/rmmod those from $O, where $O defaults
@@ -58,7 +59,9 @@ runCommand "kernel-modules"
     # the kernel built in is not a failure - modprobe exits 0 and prints
     # "builtin <name>", which the awk discards.
     set -o pipefail
-    mkdir -p $out/lib/modules/0.0
+    mkdir -p "$out/lib/modules/0.0"
+    stage=$(mktemp -d)
+    mkdir -p "$stage/lib/modules/0.0"
 
     # `|| test -n` on both loops: the lists have no trailing newline, and
     # plain `while read` would read the last entry but never visit it.
@@ -72,41 +75,63 @@ runCommand "kernel-modules"
       # an identical duplicate is skipped and a differing one is fatal.
       while IFS= read -r ko; do
         base=''${ko##*/}
-        if test -e "$out/lib/modules/0.0/$base"; then
-          cmp -s "$ko" "$out/lib/modules/0.0/$base" || {
+        if test -e "$stage/lib/modules/0.0/$base"; then
+          cmp -s "$ko" "$stage/lib/modules/0.0/$base" || {
             echo "duplicate module $base: $ko differs from the one already collected" >&2
             exit 1
           }
         else
-          cp "$ko" "$out/lib/modules/0.0/$base"
+          cp "$ko" "$stage/lib/modules/0.0/$base"
         fi
       done < <(find "$root" -name '*.ko')
       # a kernel tree carries modules.* metadata, a module package only
       # its .ko files; Module.symvers is deliberately not copied here
       for meta in "$root"/modules.*; do
-        test -e "$meta" && cp "$meta" $out/lib/modules/0.0/ || true
+        test -e "$meta" && cp "$meta" "$stage/lib/modules/0.0/" || true
       done < /dev/null
     done < "$moduleRootsPath"
 
     # the devname map needs a /dev we do not have
-    rm -f $out/lib/modules/0.0/modules.devname
-    depmod -b $out 0.0
+    rm -f "$stage/lib/modules/0.0/modules.devname"
+    depmod -b "$stage" 0.0
 
     # `modprobe --show-depends` prints "insmod /<top>/lib/modules/0.0/x.ko
     # [args]". Keep the part below lib/modules: that is how the tree is
-    # found once it is mounted or embedded at /lib/modules.
+    # found once it is mounted or embedded at /lib/modules. Resolve against
+    # the staging tree, which still has every module from every root.
     while read -r target || test -n "$target"; do
       test -n "$target" || continue
-      modprobe -S 0.0 -d "$out" --show-depends "$target" \
+      modprobe -S 0.0 -d "$stage" --show-depends "$target" \
         | awk '$1 == "insmod" {
                  i = index($2, "/lib/modules/")
                  if (i) print substr($2, i + length("/lib/modules/"))
                }'
-    done < "$moduleTargetsPath" | awk '!seen[$0]++' > $out/load-order
+    done < "$moduleTargetsPath" | awk '!seen[$0]++' > "$out/load-order"
 
     # An empty load-order is legitimate: every target built in is caught by
     # the pipefail above, so reaching this line means modprobe resolved
     # them all.
+
+    # Ship only the closure. A kernel's modulesupport tree carries every
+    # module it built, and two trees built from the same roots would
+    # otherwise each copy all of them into the image.
+    while read -r rel || test -n "$rel"; do
+      test -n "$rel" || continue
+      mkdir -p "$out/lib/modules/''${rel%/*}"
+      cp "$stage/lib/modules/$rel" "$out/lib/modules/$rel"
+    done < "$out/load-order"
+
+    # modprobe needs to know which targets are built in even though they
+    # have no .ko here; depmod regenerates the rest to match the trimmed
+    # tree.
+    for meta in modules.builtin modules.builtin.modinfo; do
+      test -e "$stage/lib/modules/0.0/$meta" &&
+        cp "$stage/lib/modules/0.0/$meta" "$out/lib/modules/0.0/$meta" || true
+    done
+    depmod -b "$out" 0.0
+
+    test "$(find "$out/lib/modules/0.0" -name '*.ko' | wc -l)" -eq \
+      "$(wc -l < "$out/load-order")"
 
     {
       echo '#!/bin/sh'
