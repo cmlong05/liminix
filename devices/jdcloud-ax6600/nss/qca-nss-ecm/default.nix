@@ -38,10 +38,11 @@ let
   includes = "-I${qca-nss-drv}/include/qca-nss-drv -I${qca-nss-dp}/include/qca-nss-dp -I${qca-ssdk}/include";
 
   # The fork's `ifeq ($(CONFIG_TARGET_qualcommax),y)` block, spelled out so
-  # nothing depends on a Makefile default staying put. Every other
-  # ECM_*_ENABLE is left unset - the ones that default to "y" there
-  # (advanced stats, AE classifier, ...) are what this build wants, since
-  # ECM's own debugfs statistics are the N4 evidence.
+  # nothing depends on a Makefile default staying put. Except for the WiFi
+  # classifier below, every other ECM_*_ENABLE is left unset - the ones
+  # that default to "y" there (advanced stats, AE classifier, ...) are what
+  # this build wants, since ECM's own debugfs statistics are the N4
+  # evidence.
   makeFlags = [
     "SoC=${ecm.subtarget}"
     "ECM_NON_PORTED_SUPPORT_ENABLE=y"
@@ -49,6 +50,13 @@ let
     "ECM_CLASSIFIER_MARK_ENABLE=y"
     "ECM_CLASSIFIER_DSCP_ENABLE=y"
     "ECM_CLASSIFIER_PCC_ENABLE=n"
+    # WiFi flows only reach the NSS front end through this classifier.
+    # The fork's OpenWrt package leaves it off, but there WiFi offload is
+    # carried by ath11k's own NSS mode; here ECM is the front end for
+    # forwarded WLAN traffic, so without it those connections stay on the
+    # A53. ECM_INTERFACE_* flags are unaffected: this only decides
+    # whether the classifier object is built.
+    "ECM_CLASSIFIER_WIFI_ENABLE=y"
     "ECM_FRONT_END_NSS_ENABLE=y"
     "ECM_IPV6_ENABLE=y"
     "ECM_BRIDGE_VLAN_FILTERING_ENABLE=n"
