@@ -170,10 +170,18 @@ let
       PATH=${nftables}/bin:${lua}/bin:$PATH
       reload() {
          echo reloading firewall
-         ${output-template}/bin/output-template '{{' '}}' < ${script} > /run/${name}/fw.nft
-         if ! nft -f /run/${name}/fw.nft ; then
+         tmp=/run/${name}/fw.nft.new
+         if ! ${output-template}/bin/output-template '{{' '}}' < ${script} > "$tmp" ||
+            ! test -s "$tmp"; then
+           echo reloading firewall: template expansion failed >&2
+           rm -f "$tmp"
            return 1
          fi
+         if ! nft -f "$tmp"; then
+           rm -f "$tmp"
+           return 1
+         fi
+         mv "$tmp" /run/${name}/fw.nft
          ${restartServices}
       }
       trap reload SIGUSR1
