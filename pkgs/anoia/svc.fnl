@@ -3,10 +3,6 @@
 (local { : file-type : dir : mktree &as fs } (require :anoia.fs))
 (local { : readlink } (require :lualinux))
 
-(fn read-line [name]
-  (with-open [f (assert (io.open name :r) (.. "can't open file " name))]
-    (f:read "*l")))
-
 ;; The whole file, for comparing a value that may contain newlines. A JSON
 ;; string such as a PEM key is published with its escapes decoded, so
 ;; comparing against only the first line would rewrite it every poll.
@@ -77,6 +73,17 @@
     "table" (each [k v (pairs value)]
               (write-value (append-path pathname k) v))))
 
+;; Values are published line-oriented by shell tools: strip one trailing
+;; newline so a file holding "eth1\n" reads back as "eth1". Other newlines
+;; are preserved (a multi-line value is not truncated at the first line),
+;; and an empty value is reported as absent.
+(fn normalize-value [value]
+  (when value
+    (let [trimmed (if (= "\n" (string.sub value -1))
+                      (string.sub value 1 -2)
+                      value)]
+      (when (not= "" trimmed) trimmed))))
+
 (fn read-value-raw [pathname]
   (case (file-type pathname)
     nil nil
@@ -85,9 +92,9 @@
       (when (not (or (= f ".") (= f "..")))
         (values f (read-value-raw (append-path pathname f)))))
     :file
-    (read-line pathname)
+    (normalize-value (read-file pathname))
     :link
-    (read-line pathname)
+    (normalize-value (read-file pathname))
     unknown
     (error (.. "can't read " pathname " of kind \"" unknown.mode "\""))))
 

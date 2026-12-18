@@ -28,8 +28,12 @@
   ;; that starts with the same line as the old multi-line content still has
   ;; to replace it (json-to-fstree publishes decoded strings, e.g. keys).
   (ex2:output "multiline" "first\nsecond")
+  (assert (= (ex2:output "multiline") "first\nsecond"))
   (ex2:output "multiline" "first")
   (let [f (assert (io.open (.. dir "/.outputs/multiline") :r))
         contents (f:read "*a")]
     (f:close)
-    (assert (= contents "first"))))
+    (assert (= contents "first")))
+  ;; an empty output is absent, and reads as nil rather than ""
+  (ex2:output "empty-read" "")
+  (assert (= (ex2:output "empty-read") nil)))
