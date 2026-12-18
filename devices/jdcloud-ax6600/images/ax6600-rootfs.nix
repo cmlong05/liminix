@@ -296,10 +296,14 @@ let
   # fork's qca-nss-pbuf init sets the same knobs before wifi binds; these
   # are its RAM-size profile values.
   #
-  # It must run after nss-drv has booted the core and before ath11k creates
-  # its NSS interfaces (extra_pbuf_core0 can only be set while still 0), so
-  # the rc-init module loader calls this once it sees the core booted, which
-  # is before it insmods ath11k.
+  # It must run after nss-drv has booted the core (extra_pbuf_core0 can only
+  # be set while still 0), so the rc-init module loader calls this once it
+  # sees the core booted, which is before it insmods ath11k. wifi_pool and
+  # high_water are deferred until an ieee80211 phy exists so they are applied
+  # after ath11k has registered its phy devices (like the reference init), via
+  # the later nss-tuning rerun. The early rc-init call sets
+  # NSS_PBUF_DEFER_WIFI=1 so a missing phy is expected and skipped silently;
+  # any other run warns and counts the three skipped settings as failures.
   nssPbuf = pkgs.writeAshScript "nss-pbuf" { } ''
     set -u
     i=0
@@ -308,27 +312,34 @@ let
       sleep 1
       i=$((i + 1))
     done
+    # Early boot stderr is not captured in /run/log/current, so diagnostics
+    # also go to the kernel ring buffer.
+    log_warn() {
+      echo "nss-pbuf: $*" >&2
+      echo "<3>nss-pbuf: $*" > /dev/kmsg 2>/dev/null || true
+    }
     test -w /proc/sys/dev/nss/n2hcfg/n2h_wifi_pool_buf || {
-      echo "nss-pbuf: n2hcfg sysctls never appeared" >&2
+      log_warn "n2hcfg sysctls never appeared"
       exit 1
     }
 
     # Write, then read back. Previously every write was "|| true", so a
     # failed sysctl left WiFi traffic on the CPU silently - the only symptom
     # was a slow speedtest with a pegged CPU. Now each key knob reports a
-    # mismatch to stderr and the script ends with a one-line summary. It
-    # still does NOT exit non-zero: this runs early in boot and a failure
-    # must not take down the dependent services.
+    # mismatch and the script ends with a one-line summary. It still does
+    # NOT exit non-zero: this runs early in boot and a failure must not take
+    # down the dependent services.
     set_n2h() {
       path=$1
       value=$2
+      expected=''${3:-$2}
       echo "$value" > "$path" 2>/dev/null || {
-        echo "nss-pbuf: cannot write $path" >&2
+        log_warn "cannot write $path"
         return 1
       }
       readback=$(cat "$path" 2>/dev/null) || readback=""
-      if test "''${readback:-}" != "$value"; then
-        echo "nss-pbuf: $path did not stick (wrote $value, read back ''${readback:-<unreadable>})" >&2
+      if test "''${readback:-}" != "$expected"; then
+        log_warn "$path did not stick (wrote $value, expected $expected, read back ''${readback:-<unreadable>})"
         return 1
       fi
       return 0
@@ -348,14 +359,31 @@ let
       extra=10000000; high=65536; wifi=32768
     fi
 
-    # extra_pbuf_core0 can only be set from 0, so skip (don't fail) if the
+    # extra_pbuf_core0 can only be set from 0, so it must still be written in
+    # the early rc-init run before ath11k exists; skip (don't fail) if the
     # qca-nss-pbuf module already initialised it.
     current=$(cat /proc/sys/dev/nss/n2hcfg/extra_pbuf_core0 2>/dev/null || echo 0)
     if test "''${current:-0}" = 0; then
-      set_n2h /proc/sys/dev/nss/n2hcfg/extra_pbuf_core0 "$extra" || failures=$((failures + 1))
+      # kernel stores the allocated size, rounded up to 4096
+      expected=$(( ((extra + 4095) / 4096) * 4096 ))
+      set_n2h /proc/sys/dev/nss/n2hcfg/extra_pbuf_core0 "$extra" "$expected" || failures=$((failures + 1))
     fi
-    set_n2h /proc/sys/dev/nss/n2hcfg/n2h_high_water_core0 "$high" || failures=$((failures + 1))
-    set_n2h /proc/sys/dev/nss/n2hcfg/n2h_wifi_pool_buf "$wifi" || failures=$((failures + 1))
+
+    # See the nssPbuf header for why this is deferred; skip silently only in
+    # the early run.
+    defer=''${NSS_PBUF_DEFER_WIFI:-0}
+    if ls /sys/class/ieee80211/phy* >/dev/null 2>&1; then
+      # The wifi pool config requires high_water to be set first, and applying
+      # it resets high_water, so set high_water before and re-apply it after.
+      set_n2h /proc/sys/dev/nss/n2hcfg/n2h_high_water_core0 "$high" || failures=$((failures + 1))
+      set_n2h /proc/sys/dev/nss/n2hcfg/n2h_wifi_pool_buf "$wifi" || failures=$((failures + 1))
+      set_n2h /proc/sys/dev/nss/n2hcfg/n2h_high_water_core0 "$high" || failures=$((failures + 1))
+    elif test "$defer" = 1; then
+      :
+    else
+      log_warn "no ieee80211 phy; cannot set wifi pool/high water"
+      failures=$((failures + 3))
+    fi
 
     cpus=$(grep -c '^processor' /proc/cpuinfo 2>/dev/null || true)
     : "''${cpus:=1}"
@@ -363,7 +391,7 @@ let
     set_n2h /proc/sys/dev/nss/rps/hash_bitmap "$bitmap" || failures=$((failures + 1))
 
     if test "$failures" -gt 0; then
-      echo "nss-pbuf: $failures N2H setting(s) failed - WiFi offload may stay on CPU; check 'dmesg' and sysctl readback" >&2
+      log_warn "$failures N2H setting(s) failed - WiFi offload may stay on CPU; check 'dmesg' and sysctl readback"
     fi
   '';
 
@@ -881,10 +909,14 @@ in
 
   services.nss-tuning = oneshot {
     name = "nss-tuning";
+    timeout-up = 2 * 60 * 1000;
     dependencies = [ config.services.modules ];
     up = ''
-      # rc-init sets these before ath11k loads; repeat them so a boot that
-      # fell back to this oneshot's load.sh still gets the WiFi pools.
+      # rc-init runs nssPbuf with NSS_PBUF_DEFER_WIFI=1 for the early-safe
+      # knobs (extra_pbuf/queue/rps); wifi_pool and high_water are deferred
+      # until the AHB phys exist. Wait for them here (this oneshot also
+      # covers a boot that fell back to its load.sh) and apply them.
+      ${config.wireless.ahbReadyScript} || echo "nss-tuning: AHB radios did not initialize" >&2
       ${nssPbuf} || echo "nss-tuning: NSS pbuf setup failed" >&2
       if test -w /proc/sys/dev/nss/general/redirect; then
         echo 1 > /proc/sys/dev/nss/general/redirect
@@ -1051,7 +1083,7 @@ in
               done
               test "$nss_ready" = yes || echo "load-modules: NSS core did not boot" >&2
               if test "$nss_ready" = yes; then
-                ${nssPbuf} || echo "load-modules: NSS WiFi pbuf setup failed" >&2
+                NSS_PBUF_DEFER_WIFI=1 ${nssPbuf} || echo "load-modules: NSS WiFi pbuf setup failed" >&2
               fi
             done < ${moduleTree}/load-order
             if test "$nss_ready" = yes && test -w /proc/sys/dev/nss/general/redirect; then
