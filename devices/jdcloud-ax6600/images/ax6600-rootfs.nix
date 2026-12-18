@@ -981,6 +981,11 @@ in
       "fw_env.config" = symlink "/run/fw_env.config";
       "localtime" = symlink "${pkgs.tzdata}/share/zoneinfo/Asia/Shanghai";
       "resolv.conf" = symlink "/run/resolv.conf";
+      "ssl" = dir {
+        "certs" = dir {
+          "ca-certificates.crt" = symlink "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+        };
+      };
       "terminfo" = symlink "${pkgs.ncurses}/share/terminfo";
       "liminix-nss-wifi.check" = symlink "${nssWifiCheck}";
       liminix = dir {

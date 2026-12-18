@@ -110,11 +110,6 @@ in
             ${ruleSetSources.geosite.file} = symlink "${fetchRuleSet ruleSetSources.geosite}";
           };
         };
-        "ssl" = dir {
-          "certs" = dir {
-            "ca-certificates.crt" = symlink "${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
-          };
-        };
       };
     };
 
