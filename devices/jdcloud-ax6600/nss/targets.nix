@@ -24,10 +24,11 @@ let
     "nf_defrag_ipv4"
     "nf_defrag_ipv6"
     "nf_nat"
-    # ECM's classifier reads the conntrack DSCPREMARK extension, the kernel's
-    # xt_DSCP target writes it. Without these two targets they ship but never
-    # load, so the extension stays zero and those connections are never
-    # offloaded.
+    # ECM's classifier reads the conntrack DSCPREMARK extension; the kernel's
+    # xt_DSCP target and xt_dscp match are what write and read it, and the
+    # kernel autoloads them when nft rules use them. targets is now the set
+    # of load-order roots whose closure is shipped, so listing both here keeps
+    # their modules in the image for that autoload to find.
     "xt_DSCP"
     "xt_dscp"
     "qca-ssdk"
