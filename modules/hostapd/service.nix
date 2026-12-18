@@ -50,7 +50,15 @@ let
     run = ''
       mkdir -p /run/${name}
       chmod 0700 /run/${name}
-      ${output-template}/bin/output-template '{{' '}}' < ${conf} > /run/${name}/hostapd.conf
+      if ! ${output-template}/bin/output-template '{{' '}}' < ${conf} > /run/${name}/hostapd.conf.new; then
+        echo "${name}: failed to expand hostapd config template" >&2
+        exit 1
+      fi
+      if [ ! -s /run/${name}/hostapd.conf.new ]; then
+        echo "${name}: expanded hostapd config is empty" >&2
+        exit 1
+      fi
+      mv /run/${name}/hostapd.conf.new /run/${name}/hostapd.conf
       ${
         if txpower == null then
           ""
