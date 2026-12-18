@@ -70,13 +70,34 @@ if test $# -ge 2; then
     echo "missing $dp" >&2
     exit 1
   }
+  # Count occurrences of a fixed string; a needle may span lines (grep -F
+  # treats a newline in its pattern as a pattern separator, not as part of
+  # one match).
+  count_occurrences() {
+    NEEDLE="$1" awk '
+      BEGIN { n = split(ENVIRON["NEEDLE"], pat, "\n") }
+      { line[NR] = $0 }
+      END {
+        c = 0
+        for (i = 1; i + n - 1 <= NR; i++) {
+          for (j = 1; j <= n; j++)
+            if (index(line[i + j - 1], pat[j]) == 0)
+              break
+          if (j > n)
+            c++
+        }
+        print c
+      }' "$dp"
+  }
   for needle in \
     'bool nss_offload = ab->nss.enabled;' \
     'if (!nss_offload && ab->hw_params.ring_mask->rx_err[grp_id])' \
     'if (!nss_offload && ab->hw_params.ring_mask->rx_wbm_rel[grp_id])' \
     'if (!nss_offload && ab->hw_params.ring_mask->rx[grp_id])' \
-    'for (i = 0; !nss_offload && i < ab->num_radios; i++)'; do
-    test "$(grep -Fc "$needle" "$dp" || true)" -eq 1 || {
+    'for (i = 0; !nss_offload && i < ab->num_radios; i++)' \
+    '	if (!nss_offload)
+		for (i = 0; i < ab->hw_params.max_tx_ring; i++) {'; do
+    test "$(count_occurrences "$needle")" -eq 1 || {
       echo "dp.c guard missing or duplicated: $needle" >&2
       exit 1
     }
