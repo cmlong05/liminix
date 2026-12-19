@@ -11,6 +11,7 @@
 {
   appendRules,
   appendRulesBeforeLog ? { },
+  logDenied ? false,
   rules,
   extraRules,
   zones,
@@ -148,7 +149,20 @@ let
       throw "firewall.appendRules names a chain that is not in the ruleset: ${name}"
   ) appendRules;
   allRules = withInserted // appended;
-  script = firewallgen "firewall1.nft" allRules;
+
+  # The DENIED rules stay in the default ruleset so that
+  # appendRulesBeforeLog keeps its insertion anchor; strip them here,
+  # after insertion, unless logDenied is on. They log via
+  # nf_log_syslog/printk, so they flood dmesg as well as the system log.
+  isDeniedLog = rule: lib.hasInfix "log prefix \"DENIED" rule;
+  stripDeniedLog =
+    chain:
+    if chain ? rules then
+      chain // { rules = builtins.filter (rule: !isDeniedLog rule) chain.rules; }
+    else
+      chain;
+  finalRules = if logDenied then allRules else lib.mapAttrs (_: stripDeniedLog) allRules;
+  script = firewallgen "firewall1.nft" finalRules;
   name = "firewall";
   restartServices = concatStringsSep "\n" (
     map (

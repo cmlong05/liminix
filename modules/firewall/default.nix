@@ -101,6 +101,18 @@ in
           here. A chain without a log rule is an error. List values merge.
         '';
       };
+      logDenied = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Keep the default ruleset's rate-limited "DENIED" log rules.
+          Off by default, as in OpenWrt's fw4: nf_log_syslog goes
+          through printk, so denied packets land in dmesg as well as
+          the system log and can evict real kernel messages from the
+          ring buffer. Turn on to debug why traffic is being dropped;
+          drop behaviour is the same either way.
+        '';
+      };
     };
   };
   config = {
@@ -123,6 +135,11 @@ in
             type = types.attrsOf (types.listOf types.str);
             description = "rules inserted into existing chains ahead of their log rule";
             default = { };
+          };
+          logDenied = mkOption {
+            type = types.bool;
+            description = "keep the DENIED log rules; defaults to firewall.logDenied";
+            default = false;
           };
           restartAfterReload = mkOption {
             type = types.listOf liminix.lib.types.service;
@@ -168,6 +185,8 @@ in
               dependencies = (args.dependencies or [ ]) ++ [ moduleService ];
               appendRules = mergeRules (args.appendRules or { }) config.firewall.appendRules;
               appendRulesBeforeLog = mergeRules (args.appendRulesBeforeLog or { }) config.firewall.appendRulesBeforeLog;
+              # an explicit build argument wins over the module option
+              logDenied = args.logDenied or config.firewall.logDenied;
             };
           in
           svc.build args';
