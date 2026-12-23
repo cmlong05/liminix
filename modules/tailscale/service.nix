@@ -6,6 +6,7 @@
 {
   authKey,
   name,
+  port,
   socket,
   stateDir,
   upArgs,
@@ -37,7 +38,8 @@ let
       exec ${tailscale}/bin/tailscaled \
         --state="$state/tailscaled.state" \
         --socket="$socket" \
-        --tun=tailscale0
+        --tun=tailscale0 \
+        --port=${toString port}
     '';
   };
 

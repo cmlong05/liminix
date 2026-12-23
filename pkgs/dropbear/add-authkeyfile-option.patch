@@ -36,7 +36,7 @@ index fdfd2710..34bb3f38 100644
  Generate hostkeys automatically. See
  .Dq Host Key Files
  below.
-+.Fl U Ar Iauthorized_keys
++.Fl U Ar authorized_keys
 +Absolute pathname to file containing authorized user keys. May contain the sequences %d, %n, %u which are expanded to the user's home directory, username and numeric uid respectively. Default '%d/.ssh/authorized_keys'.
  .It Fl F
  Don't fork into background.
@@ -232,7 +232,7 @@ index 938b52da..8e25c238 100644
  				       ses.authstate.pw_dir);
  
 diff --git a/src/svr-runopts.c b/src/svr-runopts.c
-index 2baec6bd..c0c73ee6 100644
+index c5038a6d..ac307d5e 100644
 --- a/src/svr-runopts.c
 +++ b/src/svr-runopts.c
 @@ -1,19 +1,19 @@
@@ -259,8 +259,9 @@ index 2baec6bd..c0c73ee6 100644
   * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
   * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
   * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-@@ -65,7 +65,7 @@ static void printhelp(const char * progname) {
- 					"-D		Directory containing authorized_keys file\n"
+@@ -65,7 +65,8 @@
+ 					"-D <dir>	Directory containing authorized_keys file\n"
++					"-U <file>	Absolute pathname to authorized_keys file\n"
  #endif
  #if DROPBEAR_DELAY_HOSTKEY
 -					"-R		Create hostkeys as required\n" 
@@ -268,15 +269,15 @@ index 2baec6bd..c0c73ee6 100644
  #endif
  					"-F		Don't fork into background\n"
  					"-e		Pass on server process environment to child process\n"
-@@ -157,6 +157,7 @@ void svr_getopts(int argc, char ** argv) {
+@@ -153,6 +153,7 @@
  	char* reexec_fd_arg = NULL;
  	char* keyfile = NULL;
  	char *algo_print_arg = NULL;
 +	char* authkeysfile = NULL;
  	char c;
- #if DROPBEAR_PLUGIN
-         char* pubkey_plugin = NULL;
-@@ -184,6 +185,7 @@ void svr_getopts(int argc, char ** argv) {
+ 
+ 	/* see printhelp() for options */
+@@ -176,6 +177,7 @@
  	svr_opts.delay_hostkey = 0;
  	svr_opts.pidfile = expand_homedir_path(DROPBEAR_PIDFILE);
  	svr_opts.authorized_keys_dir = "~/.ssh";
@@ -284,7 +285,7 @@ index 2baec6bd..c0c73ee6 100644
  #if DROPBEAR_SVR_LOCALANYFWD
  	svr_opts.nolocaltcp = 0;
  #endif
-@@ -199,7 +201,7 @@ void svr_getopts(int argc, char ** argv) {
+@@ -187,7 +189,7 @@
  
  #ifndef DISABLE_ZLIB
  	opts.compression = 1;
@@ -293,17 +294,17 @@ index 2baec6bd..c0c73ee6 100644
  
  	/* not yet
  	opts.ipv4 = 1;
-@@ -362,6 +364,9 @@ void svr_getopts(int argc, char ** argv) {
+@@ -352,6 +354,9 @@
  				case 'u':
  					/* backwards compatibility with old urandom option */
  					break;
 +				case 'U':
 +					next = &authkeysfile;
 +					break;
- #if DROPBEAR_PLUGIN
-                                 case 'A':
-                                         next = &pubkey_plugin;
-@@ -412,6 +417,10 @@ void svr_getopts(int argc, char ** argv) {
+ #if DEBUG_TRACE
+ 				case 'v':
+ 					debug_trace++;
+@@ -397,6 +402,10 @@
  				addhostkey(keyfile);
  				keyfile = NULL;
  			}
@@ -314,7 +315,7 @@ index 2baec6bd..c0c73ee6 100644
  		}
  	}
  
-@@ -709,7 +718,7 @@ void load_all_hostkeys() {
+@@ -679,7 +688,7 @@
  	- Otherwise no ecdsa keys will be advertised */
  
  	/* check if any keys were loaded at startup */
@@ -323,7 +324,7 @@ index 2baec6bd..c0c73ee6 100644
  		0
  #if DROPBEAR_ECC_256
  		|| svr_opts.hostkey->ecckey256
-@@ -756,7 +765,7 @@ void load_all_hostkeys() {
+@@ -726,7 +735,7 @@
  #endif
  #if DROPBEAR_SK_ECDSA
  	disablekey(DROPBEAR_SIGNATURE_SK_ECDSA_NISTP256);

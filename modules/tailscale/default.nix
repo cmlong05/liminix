@@ -60,6 +60,14 @@ in
           default = "/var/run/tailscale/tailscaled.sock";
           description = "CLI socket; its parent directory is kept separate from stateDir";
         };
+        port = mkOption {
+          type = types.port;
+          default = 41641;
+          description = ''
+            UDP port tailscaled listens on; any firewall rule for direct
+            connections must match it.
+          '';
+        };
         authKey = mkOption {
           type = types.nullOr types.str;
           default = null;
