@@ -885,6 +885,7 @@ in
   # is run over ssh (it prints a URL to open elsewhere).
   services.tailscale = svc.tailscale.build {
     stateDir = "${stateRoot}/tailscale";
+    port = deployment.tailscale.port;
     dependencies = [
       config.services.wan
       config.services.firewall
@@ -930,7 +931,16 @@ in
 
   firewall.kernelModules = config.services.modules;
 
-  firewall.appendRules = siteFirewall.appendRules or { };
+  firewall.appendRules =
+    let
+      site = siteFirewall.appendRules or { };
+    in
+    site
+    // {
+      input-ip6-wan = (site.input-ip6-wan or [ ]) ++ [
+        "udp dport ${toString deployment.tailscale.port} accept"
+      ];
+    };
 
   # 同上，但插到链的 log 规则之前，避免被放行的包先打一条 DENIED 日志。
   firewall.appendRulesBeforeLog = siteFirewall.appendRulesBeforeLog or { };

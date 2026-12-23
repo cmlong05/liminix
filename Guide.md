@@ -141,6 +141,10 @@ sudo nix-shell -p picocom --run "picocom -b 115200 /dev/ttyUSB0"
 
 # 设备上首次配置tailscale的流程
 
+# 直连：tailscaled 监听 UDP 端口由站点配置 tailscale.port 决定（office 22374 / home 49280 / wuhan 52238）；
+# 只有 WAN 的 IPv6 入站放行该端口（ax6600-rootfs.nix 按 deployment.tailscale.port 生成），用来直连；
+# 改端口只改站点配置即可。
+
 # tailscale up 需要浏览器授权，在路由器上就跑成「打印链接」的形式
 #    --netfilter-mode=off：不让 tailscaled 去 fork iptables 管理 ts-input/ts-forward，防火墙交给 liminix 自己的 nftables。
 #    --accept-dns=false：/etc/resolv.conf 是软链到 /run/resolv.conf、由 WAN 的 resolvconf 服务在管，别让 tailscale 接管。

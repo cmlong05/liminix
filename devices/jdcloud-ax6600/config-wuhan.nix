@@ -6,6 +6,10 @@
 import ./_defaults.nix {
   hostname = "wuhan-ax6600";
 
+  tailscale = {
+    port = 52238;
+  };
+
   lan = {
     address = "10.10.2.1";
     dhcpRange = "10.10.2.50,10.10.2.200,255.255.255.0,12h";

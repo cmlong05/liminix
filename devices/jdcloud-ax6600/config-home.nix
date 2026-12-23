@@ -4,6 +4,10 @@
 import ./_defaults.nix {
   hostname = "home-ax6600";
 
+  tailscale = {
+    port = 49280;
+  };
+
   lan = {
     address = "10.10.0.1";
     dhcpRange = "10.10.0.50,10.10.0.200,255.255.255.0,12h";

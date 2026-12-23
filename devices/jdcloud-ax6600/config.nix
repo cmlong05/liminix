@@ -5,6 +5,10 @@
 import ./_defaults.nix {
   hostname = "office-ax6600";
 
+  tailscale = {
+    port = 22374;
+  };
+
   lan = {
     address = "10.10.10.10";
     dhcpRange = "10.10.10.50,10.10.10.200,255.255.255.0,12h";
