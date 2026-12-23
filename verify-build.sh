@@ -29,8 +29,12 @@ tool_path() {
     fi
     for path in /nix/store/*/bin/$1; do
         if [ -x "$path" ]; then
-            echo "$path"
-            return
+            rc=0
+            "$path" </dev/null >/dev/null 2>&1 || rc=$?
+            if [ "$rc" -ne 126 ] && [ "$rc" -ne 127 ]; then
+                echo "$path"
+                return
+            fi
         fi
     done
     return 1
