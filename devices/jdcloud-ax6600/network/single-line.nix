@@ -47,6 +47,10 @@ oneshot {
       vlan_has "$dev" "$id" || "$bridge_tool" vlan add dev "$dev" vid "$id" "$@"
     }
 
+    mac=$(cat "/run/art/mac.$uplink_if" 2>/dev/null || true)
+    test -n "$mac" || mac=$(cat "/sys/class/net/$uplink_if/address")
+    "$ip" link set dev "$bridge_if" address "$mac" || exit 1
+
     # 先启用 VLAN filtering 再加入 trunk，避免 WAN 帧泄漏到 LAN。
     "$ip" link set dev "$bridge_if" type bridge vlan_filtering 1
     "$ip" link set dev "$uplink_if" master "$bridge_if"
