@@ -48,6 +48,7 @@
      cmds
      [ "ip address change 2001:db8:aaaa::1/56 dev lan0 valid_lft 7200 preferred_lft 3600"
        "ip address del 2001:db8:aaaa::1/56 dev lan0 || test $? -eq 2"
+       "ip -6 route del 2001:db8:aaaa::/56 dev lan0 proto kernel metric 256 || test $? -eq 2"
        "ip address change 2001:db8:bbbb::1/56 dev lan0 valid_lft 7200 preferred_lft 3600" ])
     (os.remove snapshot)))
 
@@ -61,7 +62,9 @@
       (subject.reconcile "lan0" known p2
                          (fn [c] (table.insert cmds c)) snapshot)
       (expect= (. cmds 1)
-               "ip address del 2001:db8:aaaa::1/56 dev lan0 || test $? -eq 2"))
+               "ip address del 2001:db8:aaaa::1/56 dev lan0 || test $? -eq 2")
+      (expect= (. cmds 2)
+               "ip -6 route del 2001:db8:aaaa::/56 dev lan0 proto kernel metric 256 || test $? -eq 2"))
     (os.remove snapshot)))
 
 (old-prefix-is-deleted)

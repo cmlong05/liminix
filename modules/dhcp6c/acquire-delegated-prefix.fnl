@@ -20,7 +20,11 @@
   (each [_ p (ipairs (deletions addresses new-addresses))]
     (exec
      (.. "ip address del " p.address "1/" p.len " dev " wan-device
-         " || test $? -eq 2")))
+         " || test $? -eq 2"))
+    ;; deleting an address with a finite lifetime leaves its prefix route
+    (exec
+     (.. "ip -6 route del " p.address "/" p.len " dev " wan-device
+         " proto kernel metric 256 || test $? -eq 2")))
   (each [_ p (pairs new-addresses)]
     (exec
      (.. "ip address change " p.address "1/" p.len
