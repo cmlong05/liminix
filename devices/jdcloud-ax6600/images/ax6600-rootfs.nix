@@ -451,6 +451,7 @@ in
   defaultProfile.packages = with pkgs; [
     dropbear
     e2fsprogs
+    ethtool
     gptfdisk
     htop
     iproute2
