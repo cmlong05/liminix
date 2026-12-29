@@ -13,15 +13,16 @@ let
       import ./config.nix;
 
   # Leaves are stringified, not merely JSON-encoded: 24 becomes "24" and
-  # true becomes "1". The reader side accepts strings and objects only, so
-  # a JSON number or boolean reads back as an absent key.
+  # true becomes "1"; false becomes null and is omitted because
+  # toString false is empty. The reader side accepts strings and objects
+  # only, so a JSON number or boolean reads back as an absent key.
   seedValue =
     v:
     if builtins.isAttrs v then
       lib.filterAttrs (_: x: x != null) (lib.mapAttrs (_: seedValue) v)
     else if builtins.isList v then
-      map seedValue v
-    else if v == null then
+      builtins.filter (x: x != null) (map seedValue v)
+    else if v == null || v == false then
       null
     else
       toString v;

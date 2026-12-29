@@ -81,6 +81,36 @@ let
 
   runtime = config.services.runtime-config;
   runtimeConfigSeed = pkgs.writeText "runtime-config.json" deploymentJson.text;
+  sshAuthorizedKeyPattern =
+    "(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+|sk-ssh-ed25519@openssh[.]com|sk-ecdsa-sha2-nistp256@openssh[.]com) ([A-Za-z0-9+/]+={0,2})( [^[:cntrl:]]+)?";
+  validSshAuthorizedKey =
+    k:
+    let
+      m = if builtins.isString k then builtins.match sshAuthorizedKeyPattern k else null;
+    in
+    if m == null then
+      false
+    else
+      let
+        b64 = builtins.elemAt m 1;
+        len = builtins.stringLength b64;
+      in
+      (len / 4) * 4 == len;
+  sshAuthorizedKeys =
+    let
+      keys = deployment.sshAuthorizedKeys or (throw "deployment must set sshAuthorizedKeys");
+      invalid =
+        if builtins.isList keys then builtins.filter (k: !validSshAuthorizedKey k) keys else [ keys ];
+    in
+    if !builtins.isList keys || keys == [ ] then
+      throw "deployment.sshAuthorizedKeys must be a non-empty list of OpenSSH public key lines"
+    else if invalid != [ ] then
+      throw "deployment.sshAuthorizedKeys contains invalid public key line (expected '<type> <base64> [comment]' with 4-aligned base64 and no control characters): ${builtins.toJSON (builtins.head invalid)}"
+    else
+      keys;
+  sshKeysSeed = pkgs.writeText "ssh-authorized-keys.json" (builtins.toJSON {
+    ssh.authorizedKeys.root = sshAuthorizedKeys;
+  });
   buildMarker = "liminix-build/${buildCommit}/${buildDate}";
   buildMeta = {
     marker = buildMarker;
@@ -512,6 +542,13 @@ in
     path = "${runtimeConfigSeed}";
   };
 
+  # SSH 公钥来源：设备可写 JSON，改/删用户 ≤1 个轮询周期生效。
+  services.ssh-keys = svc.secrets.local.build {
+    name = "ssh-keys";
+    path = "${stateRoot}/ssh-authorized-keys.json";
+    seed = sshKeysSeed;
+  };
+
   services.hostname = lib.mkForce (
     oneshot {
       name = "hostname";
@@ -880,7 +917,9 @@ in
     enableIPv6 = ipv6Enable;
   };
 
-  services.sshd = svc.ssh.build { };
+  services.sshd = svc.ssh.build {
+    authorizedKeys = outputRef config.services.ssh-keys "ssh/authorizedKeys";
+  };
 
   # No auth key: tailscaled comes up at boot, and the first `tailscale up`
   # is run over ssh (it prints a URL to open elsewhere).

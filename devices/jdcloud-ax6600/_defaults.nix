@@ -20,6 +20,14 @@
 overrides:
 let
   defaults = {
+    # 默认公钥取自构建机 ~/.ssh/id_ed25519.pub（注释为 ssh-keygen 默认）。
+    # 首次启动作为 /var/lib/liminix/ssh-authorized-keys.json 的种子；
+    # 设备上该文件可手改热轮换（下个轮询周期生效），已存在不会被覆盖；
+    # 删除后在本次启动内先用 /run 缓存，重启后才重新种回这里的值。
+    sshAuthorizedKeys = [
+      "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOxn/J3ne0pSmahqWAWe7/6HI6gBCNhrNvAadkSi9ooH your_email@example.com"
+    ];
+
     hardware = {
       rootDevice = "PARTLABEL=rootfs";
       usbRootDevice = "PARTLABEL=liminix-root";
