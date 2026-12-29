@@ -1,5 +1,5 @@
 # A secrets source that reads a plain JSON file from the running system
-# 
+#
 {
   liminix,
   lib,
@@ -13,25 +13,30 @@
 }:
 let
   inherit (liminix.services) longrun;
-  dir = builtins.dirOf path;
-  path' = lib.escapeShellArg (toString path);
-  seed' = lib.escapeShellArg (toString seed);
-  name' = lib.escapeShellArg (toString name);
+  pathStr = toString path;
+  nameStr = toString name;
+  path' = lib.escapeShellArg pathStr;
+  dir' = lib.escapeShellArg (builtins.dirOf pathStr);
+  name' = lib.escapeShellArg nameStr;
+  lastGood' = lib.escapeShellArg "/run/${nameStr}.last-good";
+  seed' = if seed != null then lib.escapeShellArg (toString seed) else "";
 
-  choose-source = lib.optionalString (seed != null) ''
-    if grep -qs " ${dir} " /proc/mounts ; then
-        if ! test -e ${path'} ; then
-            cp ${seed'} ${path'}
-            chmod 0600 ${path'}
-        fi
-        source=${path'}
+  seed-source = lib.optionalString (seed != null) ''
+    seed_s=${seed'}
+  '';
+  seed-branch = lib.optionalString (seed != null) ''
     else
-        source=${seed'}
-    fi
-    if test "$source" != ${seed'} && ! ${json-to-fstree}/bin/json-to-fstree "file://$source" ${placeholder "out"} ; then
-        echo "cannot read $source, using ${seed}" >&2
-        source=${seed'}
-    fi
+      if ! test -e "$path_s" ; then
+        seed_tmp="$dir_s/.$name_s.seed.tmp"
+        if cp "$seed_s" "$seed_tmp" 2>/dev/null && chmod 0600 "$seed_tmp" && mv -f "$seed_tmp" "$path_s" ; then
+          :
+        else
+          rm -f "$seed_tmp" 2>/dev/null || true
+        fi
+      fi
+      if ${json-to-fstree}/bin/json-to-fstree "file://$seed_s" ${placeholder "out"} ; then
+        published=1
+      fi
   '';
 in
 longrun {
@@ -39,16 +44,31 @@ longrun {
   buildInputs = [ json-to-fstree ];
   notification-fd = 10;
   run = ''
-    source=${path'}
     ( in_outputs ${name'}
-      ${choose-source}
+      path_s=${path'}
+      dir_s=${dir'}
+      name_s=${name'}
+      last_good_s=${lastGood'}
+      ${seed-source}
       ready=
       while : ; do
-        if ${json-to-fstree}/bin/json-to-fstree "file://$source" ${placeholder "out"} ; then
-          # notify readiness exactly once: s6 closes the pipe behind the
-          # notification fd after it has seen the notification, so writing
-          # to it on a later pass raises SIGPIPE and kills the service
-          if test -z "$ready" ; then echo ready >&10 ; ready=1 ; fi
+        published=
+        if test -e "$path_s" && ${json-to-fstree}/bin/json-to-fstree "file://$path_s" ${placeholder "out"} ; then
+          published=1
+          last_good_tmp="$last_good_s.tmp"
+          if cp "$path_s" "$last_good_tmp" 2>/dev/null && chmod 0600 "$last_good_tmp" && mv -f "$last_good_tmp" "$last_good_s" ; then
+            :
+          else
+            rm -f "$last_good_tmp" 2>/dev/null || true
+          fi
+        elif test -e "$last_good_s" && ${json-to-fstree}/bin/json-to-fstree "file://$last_good_s" ${placeholder "out"} ; then
+          published=1
+        ${seed-branch}
+        fi
+        if test -n "$published" && test -z "$ready" ; then
+          if echo ready >&10 ; then
+            ready=1
+          fi
         fi
         sleep ${builtins.toString (interval * 60)}
       done

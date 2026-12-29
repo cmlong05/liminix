@@ -45,8 +45,9 @@ in
       };
       seed = mkOption {
         description = ''
-          JSON file to publish while `path` is not on a mounted filesystem,
-          and to copy to `path` on the first run that finds one.
+          JSON fallback source published only when `path` and its last-good
+          cache cannot be read; if `path` is missing at that point it is
+          atomically recreated from the seed.
         '';
         type = types.nullOr types.path;
         default = null;
