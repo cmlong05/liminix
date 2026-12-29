@@ -43,7 +43,7 @@ let
     (if address != null then "-p ${address}:${toString port}" else "-p ${toString port}")
   ]
   ++ [ extraConfig ];
-  isKeyservice = authorizedKeys ? __functor;
+  isKeyservice = builtins.isFunction authorizedKeys || (builtins.isAttrs authorizedKeys && authorizedKeys ? __functor);
   authKeysConcat =
     if authorizedKeys != null && !isKeyservice then
       mapAttrs (n: v: concatStringsSep "\\n" v) authorizedKeys
@@ -51,9 +51,10 @@ let
       { };
   keyservice = longrun {
     name = "${name}-watch-keys";
+    notification-fd = 10;
     run = ''
       mkdir -p ${keydir}
-      exec ${watch-ssh-keys}/bin/watch-ssh-keys -d ${keydir} ${authorizedKeys "service"} ${authorizedKeys "path"}
+      exec ${watch-ssh-keys}/bin/watch-ssh-keys -n -d ${keydir} ${authorizedKeys "service"} ${authorizedKeys "path"}
     '';
     dependencies = [ (authorizedKeys "service") ];
   };

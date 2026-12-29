@@ -26,8 +26,11 @@ stdenv.mkDerivation {
     openssl
     lua
   ];
+  nativeBuildInputs = [ fennelrepl ];
 
-  buildPhase = "";
+  buildPhase = ''
+    fennelrepl --test ./json-to-fstree.fnl
+  '';
   installPhase = ''
     mkdir -p $out/bin
     cp -p ${
@@ -39,6 +42,7 @@ stdenv.mkDerivation {
           lualinux
           linotify
         ];
+        macros = [ anoia.dev ];
         mainFunction = "run";
       } ./${name}.fnl
     } $out/bin/${name}

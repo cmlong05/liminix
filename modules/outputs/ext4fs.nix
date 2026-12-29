@@ -11,6 +11,7 @@ let
     mapAttrsToList
     mkIf
     optionalString
+    toString
     ;
 
   o = config.system.outputs;
@@ -41,22 +42,24 @@ let
           type = node.type or "f";
           # ... and an absent mode as 0755 for directories, 0644 otherwise
           mode = node.mode or (if type == "d" then "0755" else "0644");
+          owner = "${toString (node.uid or 0)}:${toString (node.gid or 0)}";
           path = escapeShellArg "${prefix}/${name}";
         in
         if type == "d" then
-          "mkdir -p ${path}\nchmod ${mode} ${path} 2>/dev/null || echo \"populate: ${path} keeps the default mode\" >&2\n${populate "${prefix}/${name}" node.contents}"
+          "mkdir -p ${path}\nchmod ${mode} ${path} 2>/dev/null || echo \"populate: ${path} keeps the default mode\" >&2\nchown ${owner} ${path}\n${populate "${prefix}/${name}" node.contents}"
         else if type == "s" then
-          "ln -sfn ${escapeShellArg node.target} ${path}"
+          "ln -sfn ${escapeShellArg node.target} ${path}\nchown -h ${owner} ${path}"
         else if type == "l" then
+          # hard links share their inode: keep the target's ownership
           "ln ${escapeShellArg node.target} ${path}"
         else if type == "i" then
-          "test -p ${path} || { mkfifo ${path}; chmod ${mode} ${path}; }"
+          "test -p ${path} || { mkfifo ${path}; chmod ${mode} ${path}; }\nchown ${owner} ${path}"
         else if type == "c" || type == "b" then
           # needs root: unprivileged the node is missing, which
           # s6-linux-init's devtmpfs then covers
-          "test ${if type == "c" then "-c" else "-b"} ${path} || mknod -m ${mode} ${path} ${type} ${node.major} ${node.minor} || echo \"populate: ${path} not created (need root and CAP_MKNOD?)\" >&2"
+          "if test ${if type == "c" then "-c" else "-b"} ${path} || mknod -m ${mode} ${path} ${type} ${node.major} ${node.minor}; then\n  chown ${owner} ${path}\nelse\n  echo \"populate: ${path} not created (need root and CAP_MKNOD?)\" >&2\nfi"
         else
-          "printf '%s' ${escapeShellArg (node.file or "")} > ${path}\nchmod ${mode} ${path}"
+          "printf '%s' ${escapeShellArg (node.file or "")} > ${path}\nchmod ${mode} ${path}\nchown ${owner} ${path}"
       ) attrs
     );
 
@@ -67,6 +70,7 @@ let
     while read -r path; do
       cp -a "$path" "$tree$path"
     done < ${closure}/store-paths
+    chown -Rh 0:0 "$tree"
     (
       cd "$tree"
       ${populate "." config.filesystem.contents}
@@ -89,21 +93,28 @@ in
     system.outputs = {
       rootfs =
         let
-          inherit (pkgs.pkgsBuildBuild) e2fsprogs runCommand;
+          inherit (pkgs.pkgsBuildBuild) e2fsprogs fakeroot runCommand;
           kernelMount = config.boot.rootfs.mount == "kernel";
         in
         runCommand "mkfs.ext4"
           {
-            depsBuildBuild = [ e2fsprogs ];
+            depsBuildBuild = [ e2fsprogs fakeroot ];
           }
           ''
+            cat > mkfs.sh <<'LIMINIX_MKFS_SH_EOF_7f3a'
+            set -e
             ${optionalString kernelMount buildTree}
-            ${optionalString (!kernelMount) "tree=${o.bootablerootdir}"}
+            ${optionalString (!kernelMount) ''
+              tree=${o.bootablerootdir}
+              chown -Rh 0:0 "$tree"
+            ''}
             size=$(du -s --apparent-size --block-size 1024 "$tree" |cut -f1)
             # add 25% for filesystem overhead
             size=$(( 5 * $size / 4))
             dd if=/dev/zero of=$out bs=1024 count=$size
             mke2fs -t ext4 -j -d "$tree" $out
+            LIMINIX_MKFS_SH_EOF_7f3a
+            fakeroot bash mkfs.sh
           '';
     };
   };
