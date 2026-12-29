@@ -83,7 +83,7 @@ sgdisk --change-name=18:rootfs /dev/mmcblk0
 # p2: rootfs（ext4），GPT 分区名必须是 liminix-root（root=PARTLABEL=liminix-root）
 ### U 盘分区 
 nix shell nixpkgs#gptfdisk
-# Use -g to override 强制重新分区
+# 如有必要，Use -g to override 强制重新分区
 sudo sgdisk -o \
     -n 1:0:+64M   -c 1:boot            -t 1:ef00 \
     -n 2:0:0      -c 2:liminix-root    -t 2:8300 \

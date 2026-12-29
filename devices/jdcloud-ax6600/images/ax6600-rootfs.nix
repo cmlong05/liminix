@@ -727,14 +727,18 @@ in
         lib.optional (deployment.lan.dhcpRange != null)
           "$(output ${runtime} lan/dhcpRange 2>/dev/null || echo ${lib.escapeShellArg deployment.lan.dhcpRange})"
         ++ lib.optional ipv6Enable "::,constructor:$(output ${config.services.int} ifname),ra-stateless";
-      resolvFile = "/run/resolv.conf";
+      # 启用 sing-box 时 dnsmasq 上游走本机 sing-box 的 dns-in（127.0.0.1:1053），
+      # 避免国内上游返回污染 IP；关闭时回退到 /run/resolv.conf。
+      resolvFile = if config.jdcloudAx6600.singBox.enable then null else "/run/resolv.conf";
+      upstreams = lib.optional config.jdcloudAx6600.singBox.enable "127.0.0.1#1053";
       hostsFile = "${config.services.dhcp-hosts}/.outputs/hosts";
       addnHosts = [ "${config.services.dns-hosts}/.outputs/hosts" ];
       dependencies = [
         runtime
         config.services.dhcp-hosts
         config.services.dns-hosts
-      ];
+      ]
+      ++ lib.optional config.jdcloudAx6600.singBox.enable config.services.sing-box;
     };
     watch = [
       (outputRef config.services.dhcp-hosts "hosts")
