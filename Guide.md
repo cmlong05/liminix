@@ -82,7 +82,11 @@ sgdisk --change-name=18:rootfs /dev/mmcblk0
 # p1: FAT，只放 fit.itb（内核 FIT = kernel + dtb，cmdline 内嵌，U-Boot 按这个名字 fatload）
 # p2: rootfs（ext4），GPT 分区名必须是 liminix-root（root=PARTLABEL=liminix-root）
 ### U 盘分区 
+# 环境
 nix shell nixpkgs#gptfdisk
+# 或
+nix-shell -p gptfdisk
+
 # 如有必要，Use -g to override 强制重新分区
 sudo sgdisk -o \
     -n 1:0:+64M   -c 1:boot            -t 1:ef00 \
@@ -92,7 +96,11 @@ sudo sgdisk -o \
 sudo partprobe /dev/sdX
 
 # # 首次需要格式化 p1 p2 （下面设置的是LABEL，区别于sgdisk的PARTLABEL）
+# 环境
 nix shell nixpkgs#e2fsprogs
+# 或
+nix-shell -p e2fsprogs
+
 sudo mkfs.vfat -F 16 -n BOOT /dev/sdX1
 sudo mkfs.ext4 -m 1 -L liminix-root /dev/sdX2
 
