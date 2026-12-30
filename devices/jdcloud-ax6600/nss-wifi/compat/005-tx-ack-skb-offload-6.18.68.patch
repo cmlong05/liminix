@@ -1,0 +1,16 @@
+# From package/kernel/mac80211/patches/nss/subsys/199-001-mac80211-add-nss-support.patch
+# (VIKINGYFY/immortalwrt 683480add1822fdfbbdee77856753d7282d58b71) for 6.18.68:
+# restores the tx.c ack-skb hunk rejected by the upstream patch.
+--- a/net/mac80211/tx.c
++++ b/net/mac80211/tx.c
+@@ -3031,7 +3031,9 @@
+ 	}
+ 
+ 	if (unlikely(!multicast &&
+-		     (sk_requests_wifi_status(skb->sk) || cookie)))
++		     (sk_requests_wifi_status(skb->sk) || cookie) &&
++		     !(ieee80211_hw_check(&local->hw, SUPPORTS_NSS_OFFLOAD) &&
++		       ieee80211_is_data(fc) && !ieee80211_is_qos_nullfunc(fc))))
+ 		info_id = ieee80211_store_ack_skb(local, skb, &info_flags,
+ 						  cookie);
+ 

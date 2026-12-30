@@ -74,7 +74,8 @@ if test $# -ge 2; then
   # treats a newline in its pattern as a pattern separator, not as part of
   # one match).
   count_occurrences() {
-    NEEDLE="$1" awk '
+    _file=$1
+    NEEDLE="$2" awk '
       BEGIN { n = split(ENVIRON["NEEDLE"], pat, "\n") }
       { line[NR] = $0 }
       END {
@@ -87,7 +88,7 @@ if test $# -ge 2; then
             c++
         }
         print c
-      }' "$dp"
+      }' "$_file"
   }
   for needle in \
     'bool nss_offload = ab->nss.enabled;' \
@@ -97,9 +98,24 @@ if test $# -ge 2; then
     'for (i = 0; !nss_offload && i < ab->num_radios; i++)' \
     '	if (!nss_offload)
 		for (i = 0; i < ab->hw_params.max_tx_ring; i++) {'; do
-    test "$(count_occurrences "$needle")" -eq 1 || {
+    test "$(count_occurrences "$dp" "$needle")" -eq 1 || {
       echo "dp.c guard missing or duplicated: $needle" >&2
       exit 1
     }
   done
+
+  tx="$2/net/mac80211/tx.c"
+  test -f "$tx" || {
+    echo "missing $tx" >&2
+    exit 1
+  }
+  test "$(count_occurrences "$tx" 'if (is_eapol)
+		info->control.flags |= IEEE80211_TX_CTRL_PORT_CTRL_PROTO;')" -eq 1 || {
+    echo "tx.c EAPOL port-control flag missing or duplicated" >&2
+    exit 1
+  }
+  test "$(count_occurrences "$tx" 'bool is_eapol = skb->len >= ETH_HLEN &&')" -eq 1 || {
+    echo "tx.c EAPOL detection guard missing or duplicated" >&2
+    exit 1
+  }
 fi

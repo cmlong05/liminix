@@ -1,0 +1,23 @@
+# From target/linux/qualcommax/patches-6.18/0600-1-qca-nss-ecm-support-CORE.patch
+# (VIKINGYFY/immortalwrt 683480add1822fdfbbdee77856753d7282d58b71) for 6.18.68:
+# restores the two ip_gre.c skb_iif hunks rejected by the upstream patch.
+--- a/net/ipv4/ip_gre.c
++++ b/net/ipv4/ip_gre.c
+@@ -690,6 +690,8 @@
+ 	if (gre_handle_offloads(skb, test_bit(IP_TUNNEL_CSUM_BIT, flags)))
+ 		goto free_skb;
+ 
++	skb->skb_iif = dev->ifindex;
++
+ 	__gre_xmit(skb, dev, tnl_params, skb->protocol, flags);
+ 	return NETDEV_TX_OK;
+ 
+@@ -779,6 +781,8 @@
+ 	if (skb_cow_head(skb, dev->needed_headroom))
+ 		goto free_skb;
+ 
++	skb->skb_iif = dev->ifindex;
++
+ 	__gre_xmit(skb, dev, &tunnel->parms.iph, htons(ETH_P_TEB), flags);
+ 	return NETDEV_TX_OK;
+ 

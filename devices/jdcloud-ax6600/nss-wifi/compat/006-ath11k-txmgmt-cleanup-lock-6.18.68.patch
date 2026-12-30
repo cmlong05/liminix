@@ -1,0 +1,15 @@
+# From package/kernel/mac80211/patches/nss/ath11k/314-ath11k-Fix-peer-lookup-failure-in-mgmt-tx-completion.patch
+# (VIKINGYFY/immortalwrt 683480add1822fdfbbdee77856753d7282d58b71) for 6.18.68:
+# restores the mac.c lock around ath11k_mac_vif_txmgmt_cleanup().
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -7254,7 +7254,9 @@
+ 
+ 	ath11k_peer_cleanup(ar, arvif->vdev_id);
+ 
++	spin_lock_bh(&ar->data_lock);
+ 	ath11k_mac_vif_txmgmt_cleanup(ar, vif);
++	spin_unlock_bh(&ar->data_lock);
+ 
+ 	for (i = 0; i < ab->hw_params.max_tx_ring; i++) {
+ 		spin_lock_bh(&ab->dp.tx_ring[i].tx_idr_lock);

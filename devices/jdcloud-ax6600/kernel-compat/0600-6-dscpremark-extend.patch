@@ -1,0 +1,26 @@
+# From target/linux/qualcommax/patches-6.18/0600-6-qca-nss-ecm-support-netfilter-DSCPREMARK.patch
+# (VIKINGYFY/immortalwrt 683480add1822fdfbbdee77856753d7282d58b71) for 6.18.68:
+# restores the nf_conntrack_extend.c entries rejected by the upstream patch,
+# using NF_CT_EXT_TYPE_SIZE() as the surrounding code does.
+--- a/net/netfilter/nf_conntrack_extend.c
++++ b/net/netfilter/nf_conntrack_extend.c
+@@ -53,6 +53,9 @@
+ #if IS_ENABLED(CONFIG_NET_ACT_CT)
+ 	[NF_CT_EXT_ACT_CT] = sizeof(struct nf_conn_act_ct_ext),
+ #endif
++#ifdef CONFIG_NF_CONNTRACK_DSCPREMARK_EXT
++	[NF_CT_EXT_DSCPREMARK] = sizeof(struct nf_ct_dscpremark_ext),
++#endif
+ };
+ 
+ #define NF_CT_EXT_TYPE_SIZE(type) \
+@@ -88,6 +91,9 @@
+ #if IS_ENABLED(CONFIG_NET_ACT_CT)
+ 		+ NF_CT_EXT_TYPE_SIZE(struct nf_conn_act_ct_ext)
+ #endif
++#ifdef CONFIG_NF_CONNTRACK_DSCPREMARK_EXT
++		+ NF_CT_EXT_TYPE_SIZE(struct nf_ct_dscpremark_ext)
++#endif
+ 	;
+ }
+ 

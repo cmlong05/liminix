@@ -9,6 +9,53 @@ apply_patch() {
   patch -p1 --fuzz="$1" < "$2" || { echo "failed to apply $2"; exit 1; }
 }
 
+# Apply a patch whose rejected hunks are known and restored by a later
+# compat patch. Exit code must be 0 or 1, only the named .rej files may be
+# produced, and they must be non-empty; they are removed afterwards.
+apply_patch_allow_rejects() {
+  fuzz="$1"
+  patchfile="$2"
+  shift 2
+  marker=".rej-marker.$$"
+  touch "$marker"
+  rc=0
+  patch -p1 --fuzz="$fuzz" < "$patchfile" || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then
+    rm -f "$marker"
+    echo "failed to apply $patchfile (patch rc $rc)"
+    exit 1
+  fi
+  for r in "$@"; do
+    test -s "$r" || { rm -f "$marker"; echo "missing expected reject: $r ($patchfile)"; exit 1; }
+  done
+  for f in $(find . -name '*.rej' -newer "$marker"); do
+    rel=${f#./}
+    case " $* " in
+      *" $rel "*) ;;
+      *) rm -f "$marker"; echo "unexpected reject: $rel ($patchfile)"; exit 1 ;;
+    esac
+  done
+  rm -f "$marker" "$@"
+}
+
+# Count occurrences of a needle that may span lines (compare check-patches.sh).
+need_lines() {
+  file="$1"; want="$2"; needle="$3"; label="$4"
+  got=$(NEEDLE="$needle" awk '
+    BEGIN { k = split(ENVIRON["NEEDLE"], pat, "\n") }
+    { line[NR] = $0 }
+    END {
+      c = 0
+      for (i = 1; i + k - 1 <= NR; i++) {
+        for (j = 1; j <= k; j++)
+          if (index(line[i + j - 1], pat[j]) == 0) break
+        if (j > k) c++
+      }
+      print c
+    }' "$file")
+  test "$got" -eq "$want" || { echo "check failed: $label ($file): got $got want $want"; exit 1; }
+}
+
 # What a patch must have left in the tree. `need` greps a whole file,
 # `need_once` requires exactly one occurrence of the needle, `need_file`
 # only that the file exists.

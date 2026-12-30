@@ -61,8 +61,12 @@
                 inherit (p) sha256;
                 url = "${sources.upstream.rawBase}/${p.path}";
               };
-            kernelPatches = map kernelPatch sources.kernelPatches;
-            nssEcmPatches = map kernelPatch sources.nssEcmPatches;
+            kernelEntries = map (p: {
+              file = kernelPatch p;
+              fuzz = p.fuzz or 0;
+              tolerant = p.tolerant or false;
+              rejects = p.rejects or [ ];
+            }) (sources.kernelPatches ++ sources.nssEcmPatches);
             wirelessSources = import ./wireless/SOURCES.nix;
             checks = import ./kernel-checks.nix { inherit lib; };
 
@@ -116,10 +120,15 @@
 
           require_wcss_pil_in_tarball
 
-          # The two base lists, in SOURCES.nix order, at fuzz 0: a hunk
-          # that stops matching means the tree moved, which must fail
-          # rather than drift.
-          ${lib.concatMapStringsSep "\n" (p: applyPatch 0 p) (kernelPatches ++ nssEcmPatches)}
+          # The two base lists, in SOURCES.nix order, each at the fuzz its
+          # entry sets; tolerant entries allow only the listed rejects,
+          # restored by the kernel-compat patches below.
+          ${lib.concatMapStringsSep "\n" (e:
+            if e.tolerant
+            then "apply_patch_allow_rejects ${toString e.fuzz} ${e.file} ${lib.concatStringsSep " " e.rejects}"
+            else "apply_patch ${toString e.fuzz} ${e.file}") kernelEntries}
+          apply_patch 0 ${./kernel-compat/0600-1-ipgre-skb-iif.patch}
+          apply_patch 0 ${./kernel-compat/0600-6-dscpremark-extend.patch}
           ${baseChecks}
           apply_patch 0 ${./nss/compat/001-bridge-fdb-pvid.patch}
 
@@ -132,15 +141,26 @@
           test -f ${nssWifiHeaders}/nss_api_if.h
           test -e ${nssWifiHeaders}/nss_arch.h
           for p in "$NSS_WIFI_PATCHES"/subsys/*.patch; do
-            apply_patch 3 "$p"
+            case "$(basename "$p")" in
+              199-001-mac80211-add-nss-support.patch)
+                apply_patch_allow_rejects 3 "$p" net/mac80211/tx.c.rej ;;
+              *) apply_patch 3 "$p" ;;
+            esac
           done
           for p in "$NSS_WIFI_PATCHES"/ath11k/*.patch; do
-            apply_patch 3 "$p"
+            case "$(basename "$p")" in
+              314-ath11k-Fix-peer-lookup-failure-in-mgmt-tx-completion.patch)
+                apply_patch_allow_rejects 3 "$p" drivers/net/wireless/ath/ath11k/mac.c.rej ;;
+              *) apply_patch 3 "$p" ;;
+            esac
           done
           apply_patch 3 ${./nss-wifi/compat/001-native-kernel-6.18.57.patch}
           apply_patch 3 ${./nss-wifi/compat/002-qos-null-wmi-kernel-6.18.patch}
           apply_patch 3 ${./nss-wifi/compat/003-qos-null-event-dispatch-kernel-6.18.patch}
           apply_patch 3 ${./nss-wifi/compat/004-suppress-unsupported-nss-tx-log.patch}
+          apply_patch 3 ${./nss-wifi/compat/005-tx-ack-skb-offload-6.18.68.patch}
+          apply_patch 3 ${./nss-wifi/compat/006-ath11k-txmgmt-cleanup-lock-6.18.68.patch}
+          apply_patch 3 ${./nss-wifi/compat/007-tx-eapol-port-ctrl-flag-6.18.68.patch}
           ${./nss-wifi/check-patches.sh} "$NSS_WIFI_PATCHES" "$PWD"
 
           install_overlay "$NSS_KERNEL_FILES"

@@ -1,7 +1,7 @@
 # JDCloud AX6600 (RE-CS-02) — Liminix NSS 满血有线/无线 bring-up
 
 > 分支：`re-cs-02`
-> 内核基线：**Linux 6.18.57**
+
 > 目标：有线 + 无线走 NSS 满血路径　
 > 参考实现：
   **VIKINGYFY/immortalwrt `main`**（6.18 + NSS 代，唯一同内核版本的实证组合）、
@@ -56,7 +56,7 @@
 
 ## 3. 总体路线
 
-* **内核跟随 `nss/SOURCES.nix` 的 pin（当前 6.18.57）**
+* **内核跟随 `SOURCES.nix` 的 `kernelDts` pin **
   ath11k 补丁集与 `hardware.dts` 组装方式按该版本适配，升级后需重新验证；
   NSS 参考实现取 **VIKINGYFY main**。
 * **驱动形态 = loadable kmod**：与 OpenWrt/QSDK 一致，加载顺序

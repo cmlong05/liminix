@@ -2,7 +2,7 @@
 # firmware it runs.
 #
 # The "6.18.52" references below describe the kernel the patch set was
-# selected against. The device pin is now 6.18.57 (../SOURCES.nix); recheck
+# selected against. The device pin is now 6.18.68 (../SOURCES.nix); recheck
 # those assumptions and the fuzz-0 hunks whenever the pin moves.
 #
 # Nothing is committed: every patch and every firmware file is fetched at

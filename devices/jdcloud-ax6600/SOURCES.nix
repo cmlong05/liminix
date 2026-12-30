@@ -158,23 +158,46 @@ in
   # 0600-8 and 0607-1 are deliberately absent - neither applies to a
   # mainline 6.18 tree (0600-8 reverts a qualcommax hack this tree never
   # applies; all six hunks of 0607-1 fail).
+  # 0600-1/0600-6 have hunks rejected on 6.18.68; ./kernel-compat/ restores
+  # them (reject whitelist in the entries below). 0600-2/0981-1 apply with
+  # the fuzz listed on their entries. path/blob/sha256 stay the upstream
+  # 6.18.57 provenance.
   nssEcmPatches = [
     {
       path = "target/linux/qualcommax/patches-6.18/0600-1-qca-nss-ecm-support-CORE.patch";
       blob = "9482d548fa909cc480bfce5d44d921f919cbb7d7";
       sha256 = "sha256-9IekTlCpSYL8gbaxNUwcVESvNgN98FEQgE7vk63aotQ=";
+      tolerant = true;
+      rejects = [ "net/ipv4/ip_gre.c.rej" ];
+      verify = [
+        { kind = "count"; file = "net/ipv4/ip_gre.c";
+          needle = "skb->skb_iif = dev->ifindex;"; count = 2; label = "0600-1: ipgre/gre_tap skb_iif"; }
+      ];
       note = "priv_flags_ext/IFF_EXT_*, NETDEV_BR_JOIN, the fdb/neigh/route notifier exports, nf_conntrack 6.18 adaptation, nf_conntrack_tcp_no_window_check";
     }
     {
       path = "target/linux/qualcommax/patches-6.18/0600-2-qca-nss-ecm-support-PPPOE-offload.patch";
       blob = "360f9ef375d5078d52ea899349584b255ce1c421";
       sha256 = "sha256-xKJtbLO72qX9kGTw2L3LI6TMSAcziDF9V5CJc3wS30E=";
+      fuzz = 2;
+      verify = [
+        { kind = "count"; file = "drivers/net/ppp/pppoe.c";
+          needle = "(struct ppp_channel_ops *)&pppoe_chan_ops"; count = 1; label = "0600-2: pppoe chan ops cast"; }
+      ];
       note = "ppp_generic/pppoe: the channel-connection notifier, ppp_update_stats, pppoe_channel_addressing_get";
     }
     {
       path = "target/linux/qualcommax/patches-6.18/0600-6-qca-nss-ecm-support-netfilter-DSCPREMARK.patch";
       blob = "04a511093a11f6c0a62cb80143b0062da4ba757d";
       sha256 = "sha256-AAlkSKpBdvcWx/8A4WBNdMJi5CGqXDfye2FL6tbHvKc=";
+      tolerant = true;
+      rejects = [ "net/netfilter/nf_conntrack_extend.c.rej" ];
+      verify = [
+        { kind = "count"; file = "net/netfilter/nf_conntrack_extend.c";
+          needle = "[NF_CT_EXT_DSCPREMARK] = sizeof(struct nf_ct_dscpremark_ext),"; count = 1; label = "0600-6: dscpremark type len"; }
+        { kind = "count"; file = "net/netfilter/nf_conntrack_extend.c";
+          needle = "NF_CT_EXT_TYPE_SIZE(struct nf_ct_dscpremark_ext)"; count = 1; label = "0600-6: dscpremark extension size"; }
+      ];
       note = "adds CONFIG_NF_CONNTRACK_DSCPREMARK_EXT, its Makefile entry and the includes; the .c/.h themselves are target files/ entries, see nss/SOURCES.nix";
     }
     {
@@ -198,6 +221,11 @@ in
       path = "target/linux/qualcommax/patches-6.18/0981-1-qca-skb_recycler-support.patch";
       blob = "55b472095abae19c55db5eff3d8c7734583ecf15";
       sha256 = "sha256-7onK/EWXJOxky0B2MGXVhqC0Ez+OnxQjz9QrskiBzao=";
+      fuzz = 1;
+      verify = [
+        { kind = "count"; file = "net/core/skbuff.c";
+          needle = "skb_release_data(skb, SKB_CONSUMED);"; count = 0; label = "0981-1: all skb_release_data calls take napi_safe"; }
+      ];
       note = ''
         QCA's skb recycler: the SKB_RECYCLER Kconfig (default y, so it is on
         as soon as the patch applies), the struct sk_buff bitfields - int_pri
@@ -259,14 +287,14 @@ in
 
   kernelDts = {
     role = "build-input";
-    version = "6.18.57";
-    url = "https://mirrors.ustc.edu.cn/kernel.org/linux/kernel/v6.x/linux-6.18.57.tar.gz";
-    sha256 = "sha256-YWnaN2seaHqWoMsqrx7Dl7+1ahUDbT0BYINPObTL9Eg=";
+    version = "6.18.68";
+    url = "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.68.tar.gz";
+    sha256 = "sha256-VV/FIn0d2IsQMI1kXcAjCksDRYyK+kUTzJXvfFjewl4=";
     provides = [
       "arch/arm64/boot/dts/qcom/ipq6018.dtsi"
       "include/dt-bindings/gpio/gpio.h"
     ];
-    note = "Mainline: no wifi@c000000 (the fork's 0906 adds it) and no nss_region - hence 0103. It does carry the qcom,ipq6018-wcss-pil node.";
+    note = "Mainline: no wifi@c000000 (the fork's 0906 adds it) and no nss_region - hence 0103. It does carry the qcom,ipq6018-wcss-pil node. Tarball from cdn.kernel.org: the USTC mirror returns 403 for it.";
   };
 
   ppeGeneration = {

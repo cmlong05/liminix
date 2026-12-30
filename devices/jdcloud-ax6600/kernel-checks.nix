@@ -1,7 +1,8 @@
 # Generates the kernel-tree checks as calls to the primitives in
 # extra-patch-phase.sh, from the `verify` records the SOURCES.nix entries
 # carry. A check on a patch lives on that patch's entry, so it is dropped,
-# moved or rewritten with it.
+# moved or rewritten with it. kind "count" uses need_lines so a multi-line
+# needle must occur exactly `count` times.
 { lib }:
 let
   q = lib.escapeShellArg;
@@ -12,6 +13,7 @@ let
       grep = "need ${q c.file} ${q c.needle} ${q c.label}";
       entry = "in_entry ${q c.file} ${q c.anchor} ${q c.needle} ${q c.label} ${toString (c.window or 25)}";
       once = "need_once ${q c.file} ${q c.needle} ${q c.label}";
+      count = "need_lines ${q c.file} ${toString c.count} ${q c.needle} ${q c.label}";
       file = "need_file ${q c.file} ${q c.label}";
     }
     .${c.kind};
