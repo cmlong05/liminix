@@ -17,6 +17,7 @@
   resolvFile,
   hostsFile,
   addnHosts,
+  localDomains,
 }:
 let
   name = "${interface.name}.dnsmasq";
@@ -54,6 +55,7 @@ longrun {
     --bind-interfaces \
     ${lib.concatStringsSep " " (builtins.map (r: "--dhcp-range=${r}") ranges)} \
     ${lib.concatStringsSep " " (builtins.map (r: "--server=${r}") upstreams)} \
+    ${lib.concatStringsSep " " (builtins.map (d: "--local=/${d}/") localDomains)} \
     --keep-in-foreground \
     --dhcp-authoritative \
     ${

@@ -46,7 +46,7 @@ let
     lan = {
       prefixLength = 24;
 
-      # dhcpHosts / dnsHosts 不在这里给默认值：它们是站点的事实（主机地址
+      # dhcpHosts / dnsHosts / dnsLocalOnly 不在这里给默认值：它们是站点的事实（主机地址
       # 跟网段走），深度合并只会覆盖同名键，放了条目就会被别的站点继承
       # 成不属于自己网段的地址。站点要用时自行给出整张表。
     };

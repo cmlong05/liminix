@@ -26,6 +26,14 @@ import ./_defaults.nix {
         ip = "10.10.0.9";
       };
     };
+
+    # dnsmasq 自己回答、不转发上游的记录
+    dnsHosts = {
+      "erp.bumooby.com" = "10.10.10.9";
+    };
+
+    # 这些域名只由 dnsmasq 本地回答，不转发上游（配合 dnsHosts 抑制公网 AAAA）
+    dnsLocalOnly = [ "erp.bumooby.com" ];
   };
 
   wan = {

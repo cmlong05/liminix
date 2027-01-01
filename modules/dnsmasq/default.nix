@@ -59,6 +59,14 @@ in
         type = types.listOf types.str;
         default = [ ];
       };
+      localDomains = mkOption {
+        type = types.listOf types.str;
+        default = [ ];
+        description = ''
+          这些域名由 dnsmasq 自己权威回答，只使用本地数据（hosts/DHCP），
+          不向上游转发。
+        '';
+      };
       addnHosts = mkOption {
         type = types.listOf types.str;
         default = [ ];

@@ -733,6 +733,7 @@ in
       upstreams = lib.optional config.jdcloudAx6600.singBox.enable "127.0.0.1#1053";
       hostsFile = "${config.services.dhcp-hosts}/.outputs/hosts";
       addnHosts = [ "${config.services.dns-hosts}/.outputs/hosts" ];
+      localDomains = deployment.lan.dnsLocalOnly or [ ];
       dependencies = [
         runtime
         config.services.dhcp-hosts
